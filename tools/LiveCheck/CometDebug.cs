@@ -600,7 +600,12 @@ namespace TerraformingReloaded.LiveCheck
         private int _w;
         private double _wFuel;
 
-        /// <summary>Comet W, parked and in the sky, brought down straight: falling at once, on the rocket rule's fuel for the orbit's whole speed.</summary>
+        /// <summary>
+        /// Comet W, parked and in the sky: refused while below the horizon, where no dish could reach it; once up,
+        /// committed from the world's origin and thrown 400 m/s east, far past the landing area: falling at once,
+        /// committed at the point under it, on the rocket rule's fuel for committing it and the throw, landing where
+        /// the throw's line from there crosses the landing area's edge.
+        /// </summary>
         private void Downing()
         {
             CometView w = CometMap.Views().FirstOrDefault(v => v.Id == _w);
@@ -609,21 +614,47 @@ namespace TerraformingReloaded.LiveCheck
                 Overdue("comet " + _w + " parked and in the sky");
                 return;
             }
+            double height = FireRig.HeightIn(_w, 0.0);
+            if (!_belowJudged && height < -2.0)
+            {
+                _belowJudged = true;
+                string refused = Cmd("down", _w.ToString(C));
+                if (!Judge("down below the horizon", refused.Contains("below the horizon") && !CometLand.Falling().Any(x => x.CometId == _w)
+                        && CometMap.Views().Any(v => v.Id == _w && v.State == MapCometState.Arrived && v.FuelLeft == w.FuelLeft),
+                    string.Format(C, "comet {0} {1:0.###} deg below the horizon answered '{2}'", _w, -height, refused)))
+                {
+                    return;
+                }
+            }
+            if (!(height > 2.0))
+            {
+                Overdue("comet " + _w + " up in the sky");
+                return;
+            }
             _wFuel = w.FuelLeft;
-            string answer = Cmd("down", _w.ToString(C));
+            const double thrown = 400.0;
+            string answer = Cmd("down", _w.ToString(C), thrown.ToString("R", C), "90");
             LandingView l = CometLand.Falling().FirstOrDefault(x => x.CometId == _w);
-            double speed = TerraformingReloaded.Effective.Celestial.OrbitSpeed;
+            CelestialTuning tuning = TerraformingReloaded.Effective.Celestial;
             double rule = l.CometId == _w ? CelestialRules.Shipped.DeltaVAfter(w.CometKg, w.Engines, _wFuel, l.Spent / (w.Engines * CelestialRules.EngineMolesPerSecond), Premix()) : double.NaN;
-            if (!Judge("down", l.CometId == _w && answer.StartsWith("Comet " + _w + " comes down", StringComparison.Ordinal) && l.Backward == speed && l.Right == 0.0 && l.DishId == 0L
-                    && l.LeadDegrees < 1e-6 && Math.Abs(rule - speed) <= Relative * speed && Math.Abs(l.FuelLeft - (_wFuel - l.Spent)) <= Relative * _wFuel
-                    && !CometMap.Views().Any(v => v.Id == _w),
-                string.Format(C, "comet {0} answered '{1}' | falling {2}, backward {3:R} m/s (the orbit's {4:R}), right {5:R}, lead {6:R} deg | {7:R} mol spent of {8:R}, the rocket rule's delta-v for it {9:R} | lands ({10:R}, {11:R}) at clock {12:R}",
-                    _w, answer, l.CometId == _w, l.Backward, speed, l.Right, l.LeadDegrees, l.Spent, _wFuel, rule, l.ImpactX, l.ImpactZ, l.ImpactClock)))
+            GroundPoint commit = l.CometId == _w ? FireRig.RuleCommitPoint(l, out double up) : new GroundPoint(double.NaN, double.NaN);
+            double extent = CometFireControl.Extent(tuning);
+            // Thrown east from the commitment point: it crosses the landing area's east edge, there.
+            bool clamped = Math.Abs(l.ImpactX - extent) <= 0.05 && Math.Abs(l.ImpactZ - l.CommitZ) <= 0.05 && l.CommitX + thrown * l.FallSeconds > extent;
+            if (!Judge("down", l.CometId == _w && answer.StartsWith("Comet " + _w + " comes down", StringComparison.Ordinal) && l.Backward == tuning.DeorbitDeltaV && l.Right == 0.0 && l.DishId == 0L
+                    && Math.Abs(l.ThrowEast - thrown) <= 1e-9 * thrown && Math.Abs(l.ThrowNorth) <= 1e-9 * thrown && FireRig.Apart(commit.X, commit.Z, l.CommitX, l.CommitZ) <= 1e-6
+                    && FireRig.OnTheMap(l.CommitX, l.CommitZ) && clamped && Math.Abs(rule - (tuning.DeorbitDeltaV + thrown)) <= Relative * (tuning.DeorbitDeltaV + thrown)
+                    && Math.Abs(l.FuelLeft - (_wFuel - l.Spent)) <= Relative * _wFuel && !CometMap.Views().Any(v => v.Id == _w),
+                string.Format(C, "comet {0} answered '{1}' | falling {2}, committed {3:R} m/s back, right {4:R}, at ({5:R}, {6:R}), the rule's ({7:R}, {8:R}), thrown {9:R} m/s east, {10:R} north | {11:R} mol spent of {12:R}, the rocket rule's delta-v for it {13:R} | lands ({14:R}, {15:R}) at clock {16:R}, the landing area's edge {17:R} m out",
+                    _w, answer, l.CometId == _w, l.Backward, l.Right, l.CommitX, l.CommitZ, commit.X, commit.Z, l.ThrowEast, l.ThrowNorth, l.Spent, _wFuel, rule, l.ImpactX, l.ImpactZ,
+                    l.ImpactClock, extent)))
             {
                 return;
             }
             Next(Stage.DownLanding);
         }
+
+        private bool _belowJudged;
 
         private void DownLanding()
         {

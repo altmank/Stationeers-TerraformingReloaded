@@ -17,23 +17,28 @@ namespace TerraformingReloaded.LiveCheck
 {
     /// <summary>
     /// -CometFireControl: comets brought down from the ground by a Satellite dish (docs/COMET-ROCKETS.md, "Ground
-    /// fire control"). A launch pad and a Large Satellite Dish at 7,500 W, held on and powered by the driver and
-    /// pointed by its own angles (LiveDish).
+    /// fire control" and "Landing on and off the map"). A launch pad and a Large Satellite Dish at 7,500 W, held on and
+    /// powered by the driver and pointed by its own angles (LiveDish). Every burn pushes on a compass bearing; to
+    /// commit a comet the driver pushes straight back along the way its point is moving on the ground, as a chip would.
     ///
-    /// Phase "make", a new world. Four comets are made at a site the game's own discovery made, sent, and brought to
-    /// Entry at once (terraform comet arrive). Each case takes the next comet that is well up in the sky:
+    /// Phase "make", a new world. Seven comets are made at a site the game's own discovery made, sent, and brought to
+    /// Entry at once (terraform comet arrive). Each case takes the next comet that suits it:
     ///   link      on the first: pointed 15 degrees off, no link, the Ratio the dish's own rule gives; pointed at it,
-    ///             the link, its CelestialHash, fuel, mass and thrust read out; unpowered, no link;
+    ///             the link, its CelestialHash, fuel, mass and thrust read out, and the Map motherboard's point under it
+    ///             laid on the map from the dish; unpowered, no link;
     ///   idle      Throttle 100 while pointed off: no burn, no fuel spent;
-    ///   A         pointed at it, Throttle 100 pushing 20 degrees to the right: a burn by the rocket rule, the Map
-    ///             motherboard's icon where the rule puts a burn ending in that frame; Throttle 0 past Progress 2:
-    ///             it lands at the rule's point for the burn's own record;
-    ///   B         pushing 15 degrees to the left, the dish turned 30 degrees away past Progress 1.5 with Throttle
-    ///             still 100: the link lost, it lands at the rule's point for the burn it had;
+    ///   A         a burn that commits the comet and goes on 3 s: it starts down at the point under it, laid on the map
+    ///             from the dish, and lands thrown along its bearing, 50 m for every m/s after it was committed; the
+    ///             Map motherboard's icon in the burn's last frame the rule's for a burn ending then;
+    ///   B         committed, then the dish turned away 1.5 s into a throw planned for 4: it lands on the same line,
+    ///             short of where the throw was going;
     ///   C         Throttle 0 at Progress 0.3: it stays parked, in the sky, with the rule's fuel left;
-    ///   D         3 s into a burn, the world saved.
-    /// Phase "load": D's burn back on the clock once its comet is in the sky, the dish still pointed at it, carried
-    /// on to Progress 1.5 and ended: it lands at the rule's point. Phase "vanilla" is CometFireVanilla.
+    ///   H         committed as it sets, a few degrees above the horizon: it starts down near the map's edge;
+    ///   O         committed at the highest point of the highest pass to come: it starts down nearest the dish;
+    ///   E         committed, then thrown outward past the map's edge: it lands in the band, and nothing breaks there;
+    ///   D         committed and 2 s into its throw, the world saved.
+    /// Phase "load": D's burn back on the clock once its comet is in the sky, committed where it was, carried on 1 s
+    /// and ended: it lands at the rule's point for the burn's record. Phase "vanilla" is CometFireVanilla.
     /// </summary>
     internal sealed class CometFireCheck
     {
@@ -45,15 +50,22 @@ namespace TerraformingReloaded.LiveCheck
         private const double HighEnough = 25.0;
         private const double StillUpLater = 15.0;
         private const double LaterSeconds = 45.0;
-        private const int Engines = 4;
         private const double SpareFuel = 30000.0;
-        private const double SaveAfterSeconds = 3.0;
+        private const double ThrowSecondsA = 3.0;
+        private const double LostAfterB = 1.5;
+        private const double PlannedB = 4.0;
+        private const double ThrowSecondsD = 2.0;
+        private const double MoreAfterLoad = 1.0;
+        private const double HighestLooksAhead = 1500.0;
+        private const double HighestAtLeast = 60.0;
+        private const double SettingAtMost = 4.0;
+        private const int SettingEngines = 12;
 
         private readonly ManualLogSource _log;
         private readonly Action<string[]> _command;
         private readonly bool _load;
 
-        private enum Stage { Setup, Parking, Pick, LinkOff, LinkOn, Unpowered, Repowered, Idle, Burning, Falling, Impact, Clear, Saved, Done }
+        private enum Stage { Setup, Parking, Pick, LinkOff, LinkOn, Unpowered, Repowered, Idle, Burning, Falling, Impact, Band, Clear, Saved, Done }
 
         private Stage _stage = Stage.Setup;
         private double _stageClock;
@@ -65,15 +77,20 @@ namespace TerraformingReloaded.LiveCheck
         private LiveDish _dish;
         private int _case;
         private int _cometId;
-        private CometView _before;
+        private double _kg;
+        private int _engines;
         private double _fuelAtStart;
-        private double _orientation;
+        private double _bearing;
+        private double _track = double.NaN;
+        private double _outward = double.NaN;
         private double _off;
         private double _burnSeenAt = double.NaN;
+        private double _committedSeenAt = double.NaN;
+        private double _highestClock = double.NaN;
+        private int _highestComet;
         private CometFireControl.View? _lastIcon;
-        private FireImpact? _lastRule;
+        private GroundPoint? _lastRule;
         private double _lastIconClock;
-        private bool _loadedBack;
 
         private CometFireCheck(ManualLogSource log, Action<string[]> command, bool load)
         {
@@ -123,7 +140,9 @@ namespace TerraformingReloaded.LiveCheck
             return false;
         }
 
-        private string Case => _load ? "D" : "ABCD"[_case].ToString();
+        private const string Cases = "ABCHOED";
+
+        private string Case => _load ? "D" : Cases[_case].ToString();
 
         // ---- main thread ------------------------------------------------------------------------------
 
@@ -189,6 +208,9 @@ namespace TerraformingReloaded.LiveCheck
                 case Stage.Impact:
                     WaitImpact();
                     break;
+                case Stage.Band:
+                    WaitBand();
+                    break;
                 case Stage.Clear:
                     WaitClear();
                     break;
@@ -202,10 +224,11 @@ namespace TerraformingReloaded.LiveCheck
         private void SetUp()
         {
             SpaceMap map = SpaceMap.Current;
-            Info(string.Format(C, "parts | fire control {0} | landing {1} | sky body {2} | rules {3} | planet size {4:R} | world {5} | link {6} W, orbit {7} m/s, down at {8} m/s",
+            CelestialTuning tuning = Effective.Celestial;
+            Info(string.Format(C, "parts | fire control {0} | landing {1} | sky body {2} | rules {3} | planet size {4:R} | world {5} | link {6} W, orbit {7} m/s, down at {8} m/s | map {9} m from its middle, landing area {10} m, fall {11} s",
                 CometFireControl.Installed ? "installed" : "MISSING", CometLand.Installed ? "installed" : "MISSING", CometSkyBodies.Installed ? "installed" : "MISSING",
-                FireControl.Verdict ?? CelestialRules.Verdict ?? "pass", CometMap.PlanetSize(), WorldSetting.Current?.Id, Effective.Celestial.CometLinkWatts,
-                Effective.Celestial.OrbitSpeed, Effective.Celestial.DeorbitDeltaV));
+                FireControl.Verdict ?? CelestialRules.Verdict ?? "pass", CometMap.PlanetSize(), WorldSetting.Current?.Id, tuning.CometLinkWatts,
+                tuning.OrbitSpeed, tuning.DeorbitDeltaV, CometFireControl.MapHalf(), CometFireControl.Extent(tuning), tuning.EntryWindowSeconds));
             if (map?.EntryNode == null || !CometFireControl.Installed || !CometLand.Installed || FireControl.Verdict != null || CelestialRules.Verdict != null)
             {
                 Fail("no space map, or a comet part is not installed");
@@ -218,21 +241,25 @@ namespace TerraformingReloaded.LiveCheck
                 return;
             }
             double route = FireRig.RouteDeltaV(site);
-            double premix = CelestialRules.PremixKgPerMole(Mole.MolarMass(Chemistry.GasType.Methane), Mole.MolarMass(Chemistry.GasType.Oxygen));
+            double premix = Premix;
             int index = CometMap.Sites().IndexOf(site) + 1;
-            var made = new (string Amount, string[] Contents)[]
+            var made = new (string Amount, string[] Contents, int Engines)[]
             {
-                ("100000", new[] { "Water" }),
-                ("60000", new[] { "CarbonDioxide" }),
-                ("40000", new[] { "Water:50", "CarbonDioxide:50" }),
-                ("60000", new[] { "Nitrogen:50", "CarbonDioxide:50" }),
+                ("100000", new[] { "Water" }, 4),
+                ("60000", new[] { "CarbonDioxide" }, 4),
+                ("40000", new[] { "Water:50", "CarbonDioxide:50" }, 4),
+                ("60000", new[] { "Nitrogen:50", "CarbonDioxide:50" }, SettingEngines),
+                ("50000", new[] { "CarbonDioxide" }, 4),
+                ("30000", new[] { "Water" }, 4),
+                ("80000", new[] { "CarbonDioxide" }, 4),
             };
             foreach (var comet in made)
             {
                 HashSet<int> before = new HashSet<int>(CometMap.Views().Select(v => v.Id));
                 List<string> args = new List<string> { "comet", "make", index.ToString(C), comet.Amount };
                 args.AddRange(comet.Contents);
-                _command(args.Concat(new[] { "engines=" + Engines.ToString(C), "fuel=0" }).ToArray());
+                string engines = "engines=" + comet.Engines.ToString(C);
+                _command(args.Concat(new[] { engines, "fuel=0" }).ToArray());
                 CometView probe = CometMap.Views().FirstOrDefault(v => !before.Contains(v.Id));
                 if (probe.Id == 0)
                 {
@@ -240,8 +267,8 @@ namespace TerraformingReloaded.LiveCheck
                     return;
                 }
                 before.Add(probe.Id);
-                double fuel = 1.02 * CelestialRules.Shipped.FuelNeeded(probe.CometKg + SpareFuel * premix, Engines, route, premix) + SpareFuel;
-                _command(args.Concat(new[] { "engines=" + Engines.ToString(C), "fuel=" + fuel.ToString("R", C) }).ToArray());
+                double fuel = 1.02 * CelestialRules.Shipped.FuelNeeded(probe.CometKg + SpareFuel * premix, comet.Engines, route, premix) + SpareFuel;
+                _command(args.Concat(new[] { engines, "fuel=" + fuel.ToString("R", C) }).ToArray());
                 int id = CometMap.Views().Select(v => v.Id).FirstOrDefault(i => !before.Contains(i));
                 if (id == 0)
                 {
@@ -262,12 +289,11 @@ namespace TerraformingReloaded.LiveCheck
             int setting = _dish.Setting(DishWatts);
             _dish.Hold();
             string calibrated = _dish.Calibrate(out string line);
-            List<Vector3> pads = CometFireControl.Pads(map.EntryNode);
-            Info(string.Format(C, "set up | comets {0} from {1} ({2:R} delta-v) | pad {3} | dish {4}, Setting {5} | {6}",
-                string.Join(",", _comets), site.DisplayName, route, pads.Count > 0 ? "on the map" : "MISSING", _dish.Id, setting, line));
-            if (calibrated != null || pads.Count == 0 || setting != (int)DishWatts)
+            Info(string.Format(C, "set up | comets {0} from {1} ({2:R} delta-v) | dish {3}, Setting {4} | {5}",
+                string.Join(",", _comets), site.DisplayName, route, _dish.Id, setting, line));
+            if (calibrated != null || setting != (int)DishWatts)
             {
-                Fail(calibrated ?? (pads.Count == 0 ? "the launch pad is not on the map under Entry" : "the dish did not take a Setting of 7,500 W"));
+                Fail(calibrated ?? "the dish did not take a Setting of 7,500 W");
                 return;
             }
             Next(Stage.Parking);
@@ -278,35 +304,79 @@ namespace TerraformingReloaded.LiveCheck
             CometView[] views = CometMap.Views();
             if (!_comets.All(id => views.Any(v => v.Id == id && v.State == MapCometState.Arrived) && CometSkyBodies.For(id) != null))
             {
-                Overdue("the four comets parking at Entry and going into the sky");
+                Overdue("the seven comets parking at Entry and going into the sky");
                 return;
             }
-            Info("parked | " + string.Join(" | ", _comets.Select(id => string.Format(C, "comet {0} fuel {1:R} kg {2:R}", id, views.First(v => v.Id == id).FuelLeft, views.First(v => v.Id == id).CometKg))));
+            Info("parked | " + string.Join(" | ", _comets.Select(id => string.Format(C, "comet {0} fuel {1:R} kg {2:R} engines {3}", id, views.First(v => v.Id == id).FuelLeft,
+                views.First(v => v.Id == id).CometKg, views.First(v => v.Id == id).Engines))));
             _case = 0;
             Next(Stage.Pick);
         }
 
-        // ---- picking a comet that is up, and pointing at it ------------------------------------------------------
+        // ---- picking a comet that suits the case, and pointing at it ---------------------------------------------
 
-        /// <summary>The next unused comet well up in the sky and still up 45 s later, by the rule; 0 while none is.</summary>
-        private int Up()
+        private Vector3 DishAt => _dish.Dish.ThingTransformPosition;
+
+        /// <summary>Seconds of full throttle a comet as it is parked takes to commit, pushed straight back along its track.</summary>
+        private static double CommitSeconds(CometView view) =>
+            FireControl.Shipped.SecondsFor(view.CometKg, view.Engines, view.FuelLeft, 1.0, Effective.Celestial.DeorbitDeltaV, Premix);
+
+        /// <summary>The next unused comet that suits the case in hand; 0 while none does.</summary>
+        private int Suited()
         {
-            SkyFrame? frame = CometSkyBodies.Frame();
-            if (frame == null)
+            CometView[] views = CometMap.Views();
+            List<int> free = _comets.Where(i => !_used.Contains(i) && CometSkyBodies.For(i) != null).ToList();
+            if (_case == 3)
             {
+                // H: one setting, that commits a few degrees above the horizon.
+                foreach (int id in free.Where(i => views.First(v => v.Id == i).Engines >= SettingEngines))
+                {
+                    double tc = CommitSeconds(views.First(v => v.Id == id));
+                    double now = FireRig.HeightIn(id, 0.0);
+                    double then = FireRig.HeightIn(id, tc + 0.1);
+                    if (now > then && then > 1.0 && then <= SettingAtMost - 1.0)
+                    {
+                        return id;
+                    }
+                }
                 return 0;
             }
-            double later = CometFireControl.SimulationTimeAt(Clock + LaterSeconds, frame.Value);
-            foreach (int id in _comets)
+            if (_case == 4)
             {
-                CometSkyBodies.Shown shown = CometSkyBodies.For(id);
-                if (_used.Contains(id) || shown == null)
+                // O: the highest point of the highest pass to come, the burn started to commit it there.
+                if (_highestComet == 0)
+                {
+                    double best = double.NegativeInfinity;
+                    foreach (int id in free.Where(i => views.First(v => v.Id == i).Engines < SettingEngines))
+                    {
+                        for (double t = 30.0; t <= HighestLooksAhead; t += 1.0)
+                        {
+                            double h = FireRig.HeightIn(id, t);
+                            if (h > best)
+                            {
+                                best = h;
+                                _highestComet = id;
+                                _highestClock = Clock + t;
+                            }
+                        }
+                    }
+                    Info(string.Format(C, "highest pass | comet {0}, {1:0.###} degrees up at clock {2:R}, {3:0.#} s from now", _highestComet, best, _highestClock, _highestClock - Clock));
+                    if (best < HighestAtLeast)
+                    {
+                        Fail(string.Format(C, "no pass in the next {0} s comes within {1} degrees of overhead (the highest {2:0.#})", HighestLooksAhead, 90.0 - HighestAtLeast, best));
+                        return 0;
+                    }
+                }
+                double start = _highestClock - CommitSeconds(views.First(v => v.Id == _highestComet));
+                return Clock >= start ? _highestComet : 0;
+            }
+            foreach (int id in free)
+            {
+                if (views.First(v => v.Id == id).Engines >= SettingEngines || id == _highestComet)
                 {
                     continue;
                 }
-                double now = CometSkyRules.Shipped.BearingOf(FireRig.Seen(shown.Body)).Height;
-                double then = CometSkyRules.Shipped.BearingOf(CometSkyRules.Shipped.CometDirection(frame.Value, shown.Orbit, later)).Height;
-                if (now >= HighEnough && then >= StillUpLater)
+                if (FireRig.HeightIn(id, 0.0) >= HighEnough && FireRig.HeightIn(id, LaterSeconds) >= StillUpLater)
                 {
                     return id;
                 }
@@ -321,28 +391,34 @@ namespace TerraformingReloaded.LiveCheck
                 Overdue("the last comet's show ending");
                 return;
             }
-            int id = Up();
+            int id = Suited();
             if (id == 0)
             {
-                Overdue("a comet well up in the sky", 1200.0);
+                Overdue("a comet in the sky where case " + Case + " needs it", 1800.0);
                 return;
             }
             _cometId = id;
             _used.Add(id);
-            _before = CometMap.Views().First(v => v.Id == id);
-            _fuelAtStart = _before.FuelLeft;
-            _orientation = _case == 0 ? 20.0 : _case == 1 ? -15.0 : 0.0;
+            CometView before = CometMap.Views().First(v => v.Id == id);
+            _kg = before.CometKg;
+            _engines = before.Engines;
+            _fuelAtStart = before.FuelLeft;
             _off = 0.0;
             _burnSeenAt = double.NaN;
+            _committedSeenAt = double.NaN;
+            _outward = double.NaN;
+            _track = double.NaN;
             _lastIcon = null;
             _lastRule = null;
-            Order(0.0, _orientation);
-            Info(string.Format(C, "case {0} | comet {1} at height {2:0.#} | fuel {3:R} | kg {4:R} | engines {5}", Case, id,
-                CometSkyRules.Shipped.BearingOf(FireRig.SeenNow(id)).Height, _fuelAtStart, _before.CometKg, _before.Engines));
+            Aim(0.0);
+            _bearing = FireRig.BackAlongTrack(id, DishAt.x, DishAt.z);
+            Order(0.0, _bearing);
+            Info(string.Format(C, "case {0} | comet {1} at height {2:0.###} | fuel {3:R} | kg {4:R} | engines {5} | pushing on a bearing of {6:R}, straight back along its track, committing in {7:0.###} s at full throttle",
+                Case, id, FireRig.HeightIn(id, 0.0), _fuelAtStart, _kg, _engines, _bearing, CommitSeconds(before)));
             Next(_case == 0 ? Stage.LinkOff : Stage.Burning);
             if (_case != 0)
             {
-                Order(100.0, _orientation);
+                Order(100.0, _bearing);
             }
         }
 
@@ -402,14 +478,20 @@ namespace TerraformingReloaded.LiveCheck
             double readMass = _dish.Dish.GetLogicValue(LogicType.Mass);
             double thrust = _dish.Dish.GetLogicValue(LogicType.Thrust);
             double progress = _dish.Dish.GetLogicValue(LogicType.Progress);
-            bool icon = CometFireControl.Views.Any(v => v.CometId == _cometId && v.DishId == _dish.Id && v.Kind == CometFireControl.ViewKind.Under);
+            CometFireControl.View icon = CometFireControl.Views.FirstOrDefault(v => v.CometId == _cometId && v.DishId == _dish.Id && v.Kind == CometFireControl.ViewKind.Under);
+            SkyFrame? frame = CometSkyBodies.Frame();
+            GroundPoint under = frame == null || icon.CometId != _cometId ? new GroundPoint(double.NaN, double.NaN)
+                : CometFireControl.PointUnder(_cometId, icon.DishX, icon.DishZ, frame.Value, CometFireControl.SimulationTimeAt(icon.Clock, frame.Value));
+            bool drawn = icon.CometId == _cometId && FireRig.Apart(icon.X, icon.Z, under.X, under.Z) < 1e-6 && FireRig.OnTheMap(icon.X, icon.Z)
+                && Math.Abs(icon.DishX - DishAt.x) < 1e-3 && Math.Abs(icon.DishZ - DishAt.z) < 1e-3;
             bool pass = r != null && r.Value.Linked && r.Value.CometId == _cometId && off < 2.0 && Math.Abs(ratio - DishWatts / Effective.Celestial.CometLinkWatts) < 1e-9
-                && hash == shown.Body.Hash && fuel == view.FuelLeft && Math.Abs(readMass - mass) < 1e-6 * mass && thrust == 0.0 && progress == 0.0 && icon && CometFireControl.Burns().Length == 0;
-            Info(string.Format(C, "link on {0} | comet {1} | the dish {2:0.######} deg off it | Ratio {3:R} | CelestialHash {4:R}, the body's {5} | Fuel {6:R} (the comet's {7:R}) | Mass {8:R} (by its parts {9:R}) | Thrust {10:R} at Throttle 0 | Progress {11:R} | the Map motherboard's point under it {12}",
-                pass ? "PASS" : "FAIL", _cometId, off, ratio, hash, shown.Body.Hash, fuel, view.FuelLeft, readMass, mass, thrust, progress, icon ? "there" : "MISSING"));
+                && hash == shown.Body.Hash && fuel == view.FuelLeft && Math.Abs(readMass - mass) < 1e-6 * mass && thrust == 0.0 && progress == 0.0 && drawn && CometFireControl.Burns().Length == 0;
+            Info(string.Format(C, "link on {0} | comet {1} | the dish {2:0.######} deg off it | Ratio {3:R} | CelestialHash {4:R}, the body's {5} | Fuel {6:R} (the comet's {7:R}) | Mass {8:R} (by its parts {9:R}) | Thrust {10:R} at Throttle 0 | Progress {11:R} | the Map motherboard's point under it ({12:R}, {13:R}), the map's sky rule from the dish ({14:R}, {15:R}): {16}",
+                pass ? "PASS" : "FAIL", _cometId, off, ratio, hash, shown.Body.Hash, fuel, view.FuelLeft, readMass, mass, thrust, progress, icon.X, icon.Z, under.X, under.Z,
+                drawn ? "there" : "MISSING OR ELSEWHERE"));
             if (!pass)
             {
-                Fail("a dish pointed at a comet at 7,500 W does not hold the link, or reads out what is not the comet's");
+                Fail("a dish pointed at a comet at 7,500 W does not hold the link, or reads out what is not the comet's, or the Map motherboard does not draw the point under it from the dish");
                 return;
             }
             _dish.Power(false);
@@ -446,7 +528,8 @@ namespace TerraformingReloaded.LiveCheck
                 return;
             }
             Info(string.Format(C, "link repowered PASS | comet {0} | linked again {1:0.###} s after its power came back", _cometId, Clock - _stageClock));
-            Order(100.0, _orientation);
+            _bearing = FireRig.BackAlongTrack(_cometId, DishAt.x, DishAt.z);
+            Order(100.0, _bearing);
             Next(Stage.Idle);
         }
 
@@ -459,7 +542,7 @@ namespace TerraformingReloaded.LiveCheck
             }
             CometView view = CometMap.Views().First(v => v.Id == _cometId);
             bool pass = CometFireControl.Burns().Length == 0 && view.FuelLeft == _fuelAtStart && Reading()?.Linked == false
-                && _dish.Dish.GetLogicValue(LogicType.Throttle) == 100.0 && _dish.Dish.GetLogicValue(LogicType.Orientation) == _orientation;
+                && _dish.Dish.GetLogicValue(LogicType.Throttle) == 100.0 && _dish.Dish.GetLogicValue(LogicType.Orientation) == _bearing;
             Info(string.Format(C, "no link no burn {0} | comet {1} | Throttle {2:R}, Orientation {3:R} on the dish 15 deg off for {4:0.#} s | burns {5} | fuel {6:R}, was {7:R}",
                 pass ? "PASS" : "FAIL", _cometId, _dish.Dish.GetLogicValue(LogicType.Throttle), _dish.Dish.GetLogicValue(LogicType.Orientation), Clock - _stageClock,
                 CometFireControl.Burns().Length, view.FuelLeft, _fuelAtStart));
@@ -468,6 +551,8 @@ namespace TerraformingReloaded.LiveCheck
                 Fail("the comet's engines ran, or its fuel was spent, with no dish holding the link");
                 return;
             }
+            _bearing = FireRig.BackAlongTrack(_cometId, DishAt.x, DishAt.z);
+            Order(100.0, _bearing);
             Next(Stage.Burning);
         }
 
@@ -490,48 +575,80 @@ namespace TerraformingReloaded.LiveCheck
             if (double.IsNaN(_burnSeenAt))
             {
                 _burnSeenAt = Clock;
-                Info(string.Format(C, "burn {0} started | comet {1} | dish {2} | throttle {3:R} | orientation {4:R} | at clock {5:R}", Case, _cometId, burn.DishId, burn.Throttle,
-                    burn.Orientation, burn.StartClock));
-                if (burn.DishId != _dish.Id || burn.Throttle != 1.0 || burn.Orientation != _orientation)
+                _track = burn.Track;
+                Info(string.Format(C, "burn {0} started | comet {1} | dish {2} at ({3:R}, {4:R}) | throttle {5:R} | bearing {6:R} | track {7:R} | at clock {8:R}", Case, _cometId, burn.DishId,
+                    burn.DishX, burn.DishZ, burn.Throttle, burn.Orientation, burn.Track, burn.StartClock));
+                if (burn.DishId != _dish.Id || burn.Throttle != 1.0 || burn.Orientation != _bearing || Math.Abs(FireControl.Half(burn.Track + 180.0 - _bearing)) > 2.0)
                 {
-                    Fail("the burn is not commanded by the dish, at its Throttle and Orientation");
+                    Fail("the burn is not commanded by the dish, at its Throttle and bearing, pushing back along the comet's track");
                     return;
                 }
             }
-            if (CometSkyRules.Shipped.BearingOf(FireRig.SeenNow(_cometId)).Height < 3.0)
+            if (FireRig.HeightIn(_cometId, 0.0) < (_case == 3 ? 0.5 : 3.0))
             {
                 Fail("comet " + _cometId + " set before its case was done");
                 return;
             }
             double progress = burn.Progress;
+            bool committed = burn.Now.Committed;
+            if (committed && double.IsNaN(_committedSeenAt))
+            {
+                _committedSeenAt = Clock;
+                Info(string.Format(C, "committed {0} | comet {1} | at clock {2:R}, at ({3:R}, {4:R}) | the dish reads Progress {5:R}", Case, _cometId, burn.Now.CommitClock, burn.Now.CommitX,
+                    burn.Now.CommitZ, _dish.Dish.GetLogicValue(LogicType.Progress)));
+            }
             CometFireControl.View icon = CometFireControl.Views.FirstOrDefault(v => v.CometId == _cometId);
             if (icon.CometId == _cometId)
             {
                 _lastIcon = icon;
                 _lastIconClock = icon.Clock;
-                _lastRule = CometFireControl.ImpactIfEndedAt(_cometId, icon.Clock);
+                _lastRule = CometFireControl.LandingIfEndedAt(_cometId, icon.Clock);
             }
             switch (_case)
             {
-                case 0 when progress >= 2.0:
-                    Order(0.0, _orientation);
+                case 0 when committed && Clock - _committedSeenAt >= ThrowSecondsA:
+                    Order(0.0, _bearing);
                     Next(Stage.Falling);
                     break;
-                case 1 when progress >= 1.5:
+                case 1 when committed && Clock - _committedSeenAt >= LostAfterB:
                     _off = AwayDegrees;
                     Aim(_off);
                     Next(Stage.Falling);
                     break;
                 case 2 when progress >= 0.3:
-                    Order(0.0, _orientation);
+                    Order(0.0, _bearing);
                     Next(Stage.Falling);
                     break;
-                case 3 when _load && progress >= 1.5:
-                    Order(0.0, _orientation);
+                case 3 when committed:
+                case 4 when committed:
+                    Order(0.0, _bearing);
                     Next(Stage.Falling);
                     break;
-                case 3 when !_load && Clock - _burnSeenAt >= SaveAfterSeconds:
+                case 5 when committed:
+                    if (double.IsNaN(_outward))
+                    {
+                        // Thrown outward from the middle of the map, far enough past its edge to land in the band.
+                        double px = burn.Now.CommitX;
+                        double pz = burn.Now.CommitZ;
+                        _outward = Math.Abs(px) + Math.Abs(pz) > 1.0 ? FireControl.BearingOf(px, pz) : 90.0;
+                        Order(100.0, _outward);
+                        Info(string.Format(C, "thrown outward {0} | comet {1} | from ({2:R}, {3:R}) on a bearing of {4:R}, {5:N0} m to the map's edge", Case, _cometId, px, pz, _outward,
+                            FireControl.Shipped.ToEdge(px, pz, _outward, CometFireControl.MapHalf())));
+                        break;
+                    }
+                    double needed = (FireControl.Shipped.ToEdge(burn.Now.CommitX, burn.Now.CommitZ, _outward, CometFireControl.MapHalf()) + 600.0) / Effective.Celestial.EntryWindowSeconds;
+                    if (burn.Now.Thrown >= needed)
+                    {
+                        Order(0.0, _outward);
+                        Next(Stage.Falling);
+                    }
+                    break;
+                case 6 when !_load && committed && Clock - _committedSeenAt >= ThrowSecondsD:
                     Save(burn);
+                    break;
+                case 6 when _load && Clock - _burnSeenAt >= MoreAfterLoad:
+                    Order(0.0, _bearing);
+                    Next(Stage.Falling);
                     break;
             }
         }
@@ -564,32 +681,76 @@ namespace TerraformingReloaded.LiveCheck
         {
             CelestialTuning tuning = Effective.Celestial;
             double kg = Premix;
-            double deltaV = Math.Sqrt(l.Backward * l.Backward + l.Right * l.Right);
-            double rule = FireRig.RuleDeltaV(_before.CometKg, _before.Engines, _fuelAtStart, l.Spent, kg);
-            double angle = Math.Atan2(l.Right, l.Backward) * 180.0 / Math.PI;
-            double seconds = l.Spent / (_before.Engines * CelestialRules.EngineMolesPerSecond);
-            FireImpact? found = FireRig.RuleImpact(l);
-            GroundPoint ground = found == null ? new GroundPoint(double.NaN, double.NaN) : FireRig.OnTheGround(found.Value.Ground);
-            double off = Math.Sqrt((ground.X - l.ImpactX) * (ground.X - l.ImpactX) + (ground.Z - l.ImpactZ) * (ground.Z - l.ImpactZ));
-            bool record = l.Backward == ended.State.Backward && l.Right == ended.State.Right && l.Spent == ended.State.Spent && l.DishId == _dish.Id;
-            bool burn = Math.Abs(deltaV - rule) <= 1e-9 * Math.Max(1.0, rule) && Math.Abs(angle - _orientation) < 1e-6 && Math.Abs(l.BurnSeconds - seconds) <= 1e-9 * Math.Max(1.0, seconds)
-                && Math.Abs(l.FuelLeft - (_fuelAtStart - l.Spent)) <= 1e-9 * Math.Max(1.0, _fuelAtStart) && ended.Progress >= 1.0;
-            bool fall = Math.Abs(l.FallSeconds - tuning.EntryWindowSeconds) < 1e-9 && Math.Abs(l.ImpactClock - (ended.EndClock + l.FallSeconds)) < 1e-6
+            double T = tuning.EntryWindowSeconds;
+            double half = CometFireControl.MapHalf();
+            GroundPoint commit = FireRig.RuleCommitPoint(l, out double height);
+            GroundPoint lands = FireRig.RuleLanding(l, commit);
+            double thrownBearing = FireRig.ThrowBearing(l, out double thrown);
+            double off = FireRig.Apart(lands.X, lands.Z, l.ImpactX, l.ImpactZ);
+            double fromCommit = FireRig.Apart(l.ImpactX, l.ImpactZ, l.CommitX, l.CommitZ);
+            double fromDish = FireRig.Apart(l.CommitX, l.CommitZ, l.DishX, l.DishZ);
+            double toEdgeAlong = FireControl.Shipped.ToEdge(l.DishX, l.DishZ, FireControl.BearingOf(l.CommitX - l.DishX, l.CommitZ - l.DishZ), half);
+            bool atEdge = Math.Max(Math.Abs(l.ImpactX), Math.Abs(l.ImpactZ)) >= l.Extent - 0.05;
+            // Committing: the push on its bearing taken against the track the burn was given, by the rule's own Δv still needed.
+            double angle = FireControl.Shipped.PushFromTrack(_bearing, _track);
+            double toCommit = FireControl.Shipped.DeltaVToComeDown(0.0, 0.0, angle, tuning.OrbitSpeed, tuning.DeorbitDeltaV);
+            FireControl.Along(toCommit, angle, out double backward, out double right);
+            double atCommit = _engines * CelestialRules.EngineMolesPerSecond * FireControl.Shipped.SecondsFor(_kg, _engines, _fuelAtStart, 1.0, toCommit, kg);
+            double ruleThrow = FireRig.RuleDeltaV(_kg, _engines, _fuelAtStart - atCommit, l.Spent - atCommit, kg);
+            double ruleAll = FireRig.RuleDeltaV(_kg, _engines, _fuelAtStart, l.Spent, kg);
+            bool record = l.Backward == ended.State.Backward && l.Right == ended.State.Right && l.Spent == ended.State.Spent && l.DishId == _dish.Id
+                && l.ThrowEast == ended.State.ThrowEast && l.ThrowNorth == ended.State.ThrowNorth && l.CommitX == ended.State.CommitX && l.CommitZ == ended.State.CommitZ;
+            bool committedRight = FireRig.Apart(commit.X, commit.Z, l.CommitX, l.CommitZ) <= 1e-6 && FireRig.OnTheMap(l.CommitX, l.CommitZ) && height > 0.0
+                && Math.Abs(l.Backward - backward) <= 1e-6 * tuning.DeorbitDeltaV && Math.Abs(l.Right - right) <= 1e-6 * tuning.DeorbitDeltaV
+                && l.MapHalf == half && l.Extent == CometFireControl.Extent(tuning);
+            bool burn = Math.Abs(l.FuelLeft - (_fuelAtStart - l.Spent)) <= 1e-9 * Math.Max(1.0, _fuelAtStart) && ended.Progress == 1.0 && ended.CameDown
+                && (_case == 5 ? thrown <= ruleAll - toCommit + 1e-6 * ruleAll : Math.Abs(toCommit + thrown - ruleAll) <= 1e-6 * ruleAll);
+            // One bearing all through for A, B, H, O and D: the throw is all the rocket rule gave after the commitment, along it.
+            bool straight = _case == 5 || (Math.Abs(thrown - ruleThrow) <= 1e-6 * Math.Max(1.0, ruleThrow) && (thrown < 1e-6 || Math.Abs(FireControl.Half(thrownBearing - _bearing)) < 1e-6));
+            bool fall = Math.Abs(l.FallSeconds - T) < 1e-9 && Math.Abs(l.ImpactClock - (ended.EndClock + l.FallSeconds)) < 1e-6
                 && CometLand.EventFor(_cometId, out double eventClock, out Vector3 eventImpact) && Math.Abs(eventClock - l.ImpactClock) < 1e-6 && !CometMap.Views().Any(v => v.Id == _cometId);
-            // The Map motherboard's icon in the last frame of the burn is the rule's for a burn ending then, and the landing a frame's burn from it.
-            double iconRule = _lastIcon == null || _lastRule == null ? double.NaN
-                : Math.Max(Math.Abs(_lastIcon.Value.X - _lastRule.Value.Ground.X), Math.Abs(_lastIcon.Value.Z - _lastRule.Value.Ground.Z));
-            double iconGap = _lastIcon == null ? double.NaN
-                : Math.Sqrt((_lastIcon.Value.X - l.ImpactX) * (_lastIcon.Value.X - l.ImpactX) + (_lastIcon.Value.Z - l.ImpactZ) * (_lastIcon.Value.Z - l.ImpactZ));
-            bool icon = _lastIcon != null && _lastIcon.Value.Kind == CometFireControl.ViewKind.IfEndedNow && iconRule <= 1e-6 && iconGap < 150.0;
+            bool within = Math.Abs(l.ImpactX) <= l.Extent + 0.01 && Math.Abs(l.ImpactZ) <= l.Extent + 0.01;
+            bool special;
+            string what;
+            switch (_case)
+            {
+                case 1:
+                    double planned = FireRig.RuleDeltaV(_kg, _engines, _fuelAtStart - atCommit, _engines * CelestialRules.EngineMolesPerSecond * PlannedB, kg);
+                    special = thrown > 0.0 && thrown < planned && ended.Why == "no dish holds the link" && (Math.Abs(fromCommit - thrown * T) <= 0.05 || atEdge) && fromCommit < planned * T;
+                    what = string.Format(C, "the link lost {0:0.###} m/s into a throw planned for {1:0.###}: {2:N0} m along the bearing, of the {3:N0} m planned", thrown, planned, fromCommit, planned * T);
+                    break;
+                case 3:
+                    special = height <= SettingAtMost && Math.Abs(fromDish - toEdgeAlong * (90.0 - height) / 90.0) <= 1e-6 && toEdgeAlong - fromDish <= toEdgeAlong * SettingAtMost / 90.0 + 1e-6;
+                    what = string.Format(C, "committed {0:0.###} deg above the horizon, {1:N1} m from the dish, {2:N1} m short of the map's edge along that bearing", height, fromDish, toEdgeAlong - fromDish);
+                    break;
+                case 4:
+                    special = height >= HighestAtLeast && Math.Abs(fromDish - toEdgeAlong * (90.0 - height) / 90.0) <= 1e-6;
+                    what = string.Format(C, "committed {0:0.###} deg up at the highest point of the highest pass, {1:N1} m from the dish, {2:0.###} of the way to the map's edge", height, fromDish,
+                        toEdgeAlong > 0.0 ? fromDish / toEdgeAlong : 0.0);
+                    break;
+                case 5:
+                    special = !FireRig.OnTheMap(l.ImpactX, l.ImpactZ) && within;
+                    what = string.Format(C, "thrown {0:0.###} m/s on a bearing of {1:0.###}: lands {2:N0} m past the map's edge, inside the landing area {3:N0} m out", thrown, thrownBearing,
+                        Math.Max(Math.Abs(l.ImpactX), Math.Abs(l.ImpactZ)) - half, l.Extent);
+                    break;
+                default:
+                    special = thrown > 0.0 && (Math.Abs(fromCommit - thrown * T) <= 0.05 || (atEdge && fromCommit < thrown * T));
+                    what = string.Format(C, "thrown {0:0.###} m/s, {1:N1} m from where it committed: {2:0.###} m for each m/s", thrown, fromCommit, thrown > 0.0 ? fromCommit / thrown : 0.0);
+                    break;
+            }
+            // The Map motherboard's icon in the burn's last frame is the rule's for a burn ending then, and the landing a frame's throw from it.
+            double iconRule = _lastIcon == null || _lastRule == null ? double.NaN : FireRig.Apart(_lastIcon.Value.X, _lastIcon.Value.Z, _lastRule.Value.X, _lastRule.Value.Z);
+            double iconGap = _lastIcon == null ? double.NaN : FireRig.Apart(_lastIcon.Value.X, _lastIcon.Value.Z, l.ImpactX, l.ImpactZ);
+            double slide = T * _engines * CelestialRules.EngineThrustNewtons / (_kg + CelestialRules.EngineMassKg * _engines) * Math.Max(0.0, ended.EndClock - _lastIconClock) + 1.0;
+            bool icon = _case != 0 || (_lastIcon != null && _lastIcon.Value.Kind == CometFireControl.ViewKind.IfEndedNow && iconRule <= 1e-6 && iconGap <= slide);
             string why = _case == 1 ? "no dish holds the link" : "the order is Throttle 0";
-            bool reason = ended.Why == why && ended.CameDown;
-            bool pass = found != null && off <= 0.01 && record && burn && fall && icon && reason;
+            bool reason = ended.Why == why || (_load && ended.Why == "no dish holds the link");
+            bool pass = off <= 0.05 && record && committedRight && burn && straight && fall && within && special && icon && reason;
             Info(string.Format(C,
-                "burn {0} {1} | comet {2} | ended at clock {3:R}: {4} | backward {5:R} right {6:R} m/s, {7:R} m/s at {8:R} deg (ordered {9:R}) | the rocket rule's {10:R} m/s for {11:R} mol from {12:R} | {13:R} s | Progress {14:R} | lands {15:R} deg round, at ({16:R}, {17:R}, {18:R}), the rule's ({19:R}, {20:R}) {21:E2} m off | pad ({22:R}, {23:R}) disc {24:R} | at clock {25:R} after {26:R} s | the icon in the burn's last frame ({27:R}, {28:R}) at clock {29:R}: the rule's then {30:E2} m off, {31:0.###} m from the landing",
-                Case, pass ? "PASS" : "FAIL", _cometId, ended.EndClock, ended.Why, l.Backward, l.Right, deltaV, angle, _orientation, rule, l.Spent, _fuelAtStart, l.BurnSeconds, ended.Progress,
-                l.LeadDegrees, l.ImpactX, l.ImpactY, l.ImpactZ, ground.X, ground.Z, off, l.PadX, l.PadZ, l.Radius, l.ImpactClock, l.FallSeconds,
-                _lastIcon?.X, _lastIcon?.Z, _lastIconClock, iconRule, iconGap));
+                "burn {0} {1} | comet {2} | ended at clock {3:R}: {4} | committed at clock {5:R} at ({6:R}, {7:R}) {8:0.###} deg up, the rule's ({9:R}, {10:R}), from dish {11} at ({12:R}, {13:R}), {14:R} m/s back and {15:R} right, the rule's {16:R} and {17:R} | thrown {18:R} m/s on a bearing of {19:R} (pushed on {20:R}), the rocket rule's {21:R} after the commitment, {22:R} in all for {23:R} mol from {24:R} | lands ({25:R}, {26:R}, {27:R}), the rule's ({28:R}, {29:R}) {30:E2} m off | {31} | at clock {32:R} after {33:R} s | the icon in the burn's last frame ({34:R}, {35:R}) at clock {36:R}: the rule's then {37:E2} m off, {38:0.###} m from the landing (a frame's throw {39:0.###})",
+                Case, pass ? "PASS" : "FAIL", _cometId, ended.EndClock, ended.Why, l.CommitClock, l.CommitX, l.CommitZ, height, commit.X, commit.Z, l.DishId, l.DishX, l.DishZ,
+                l.Backward, l.Right, backward, right, thrown, thrownBearing, _case == 5 ? _outward : _bearing, ruleThrow, ruleAll, l.Spent, _fuelAtStart, l.ImpactX, l.ImpactY, l.ImpactZ,
+                lands.X, lands.Z, off, what, l.ImpactClock, l.FallSeconds, _lastIcon?.X, _lastIcon?.Z, _lastIconClock, iconRule, iconGap, slide));
             if (!pass)
             {
                 Fail("comet " + _cometId + "'s burn did not land it where the rule puts that burn, or spent what the rule does not say");
@@ -603,18 +764,18 @@ namespace TerraformingReloaded.LiveCheck
             double kg = Premix;
             CometView view = CometMap.Views().FirstOrDefault(v => v.Id == _cometId);
             double deltaV = Math.Sqrt(ended.State.Backward * ended.State.Backward + ended.State.Right * ended.State.Right);
-            double rule = FireRig.RuleDeltaV(_before.CometKg, _before.Engines, _fuelAtStart, ended.State.Spent, kg);
+            double rule = FireRig.RuleDeltaV(_kg, _engines, _fuelAtStart, ended.State.Spent, kg);
             bool parked = view.Id == _cometId && view.State == MapCometState.Arrived && CometSkyBodies.For(_cometId) != null && !CometLand.Falling().Any(l => l.CometId == _cometId);
             bool fuel = Math.Abs(view.FuelLeft - (_fuelAtStart - ended.State.Spent)) <= 1e-9 * Math.Max(1.0, _fuelAtStart) && ended.State.Spent > 0.0;
-            bool burn = Math.Abs(deltaV - rule) <= 1e-9 * Math.Max(1.0, rule) && ended.Progress < 1.0 && !ended.CameDown && ended.Why == "the order is Throttle 0"
-                && CometFireControl.Burns().Length == 0;
+            bool burn = Math.Abs(deltaV - rule) <= 1e-9 * Math.Max(1.0, rule) && ended.Progress < 1.0 && !ended.CameDown && !ended.State.Committed && ended.Why == "the order is Throttle 0"
+                && ended.State.ThrowEast == 0.0 && ended.State.ThrowNorth == 0.0 && CometFireControl.Burns().Length == 0;
             bool pass = parked && fuel && burn;
             Info(string.Format(C, "short {0} {1} | comet {2} | ended at clock {3:R} at Progress {4:R}: {5:R} m/s, the rocket rule's {6:R} for {7:R} mol | parked {8}, in the sky {9} | fuel {10:R}, {11:R} less {12:R}",
                 Case, pass ? "PASS" : "FAIL", _cometId, ended.EndClock, ended.Progress, deltaV, rule, ended.State.Spent, view.State, CometSkyBodies.For(_cometId) != null, view.FuelLeft,
                 _fuelAtStart, ended.State.Spent));
             if (!pass)
             {
-                Fail("a burn too short to bring comet " + _cometId + " down did not leave it parked with the rule's fuel");
+                Fail("a burn too short to commit comet " + _cometId + " did not leave it parked with the rule's fuel");
                 return;
             }
             _case++;
@@ -630,6 +791,11 @@ namespace TerraformingReloaded.LiveCheck
                 return;
             }
             Info(string.Format(C, "impact {0} PASS | comet {1} landed at clock {2:R}", Case, _cometId, delivery.Clock));
+            if (_case == 5 && !_load)
+            {
+                Next(Stage.Band);
+                return;
+            }
             _command(new[] { "comet", "stop" });
             if (_load)
             {
@@ -637,6 +803,33 @@ namespace TerraformingReloaded.LiveCheck
                 _stage = Stage.Done;
                 return;
             }
+            Next(Stage.Clear);
+        }
+
+        /// <summary>E landed in the band past the map's edge: once its zones have played out, nothing of the world was hit.</summary>
+        private void WaitBand()
+        {
+            CometZoneReport report = CometZoneReport.Last;
+            if (report == null || report.RocketComet != _cometId)
+            {
+                Overdue("comet " + _cometId + "'s zone pass", 30.0);
+                return;
+            }
+            if (Clock < report.ImpactClock + report.LastSeconds + 2.0)
+            {
+                Overdue("comet " + _cometId + "'s zones playing out", 600.0);
+                return;
+            }
+            bool pass = report.Destroyed == 0 && report.Burned == 0 && report.Broken == 0 && report.RocksLanded == 0 && report.Entries.Count == 0;
+            Info(string.Format(C, "band {0} {1} | comet {2} landed at ({3:R}, {4:R}), {5:N0} m past the map's edge | the zone pass over {6} structures: {7} in a zone, {8} destroyed, {9} burned, {10} broken, {11} rocks",
+                Case, pass ? "PASS" : "FAIL", _cometId, report.ImpactX, report.ImpactZ, Math.Max(Math.Abs(report.ImpactX), Math.Abs(report.ImpactZ)) - CometFireControl.MapHalf(),
+                report.Structures, report.Entries.Count, report.Destroyed, report.Burned, report.Broken, report.RocksLanded));
+            if (!pass)
+            {
+                Fail("a comet that landed past the map's edge hit something");
+                return;
+            }
+            _command(new[] { "comet", "stop" });
             Next(Stage.Clear);
         }
 
@@ -654,12 +847,13 @@ namespace TerraformingReloaded.LiveCheck
         private void Save(BurnView burn)
         {
             BurnState? state = CometFireControl.StateAt(_cometId, Clock);
-            Info(string.Format(C, "saving | comet {0} burning {1:R} s, Progress {2:R} | at clock {3:R}", _cometId, state?.Seconds, burn.Progress, Clock));
-            Info(string.Format(C, "ids | comet {0} | dish {1} | fuel at start {2} | kg {3} | engines {4} | orientation {5}",
-                _cometId, _dish.Id, _fuelAtStart.ToString("R", C), _before.CometKg.ToString("R", C), _before.Engines, _orientation.ToString("R", C)));
-            if (burn.Progress >= 1.0)
+            Info(string.Format(C, "saving | comet {0} burning {1:R} s, committed {2} at ({3:R}, {4:R}), thrown {5:R} m/s | at clock {6:R}", _cometId, state?.Seconds, burn.Now.Committed,
+                burn.Now.CommitX, burn.Now.CommitZ, burn.Now.Thrown, Clock));
+            Info(string.Format(C, "ids | comet {0} | dish {1} | fuel at start {2} | kg {3} | engines {4} | orientation {5} | track {6}",
+                _cometId, _dish.Id, _fuelAtStart.ToString("R", C), _kg.ToString("R", C), _engines, _bearing.ToString("R", C), _track.ToString("R", C)));
+            if (!burn.Now.Committed || !(burn.Now.Thrown > 0.0) || !burn.SegmentCommitted)
             {
-                Fail("comet " + _cometId + "'s burn had already brought it down at the save; the load would have nothing to carry on");
+                Fail("comet " + _cometId + "'s burn was not committed and thrown, in a stretch that records it, at the save");
                 return;
             }
             Util.Commands.CommandLine.Process("file save");
@@ -679,11 +873,15 @@ namespace TerraformingReloaded.LiveCheck
                 _cometId = (int)FireRig.Long("TR_LIVECHECK_COMETFIRE_COMET");
                 _dish = LiveDish.Find(FireRig.Long("TR_LIVECHECK_COMETFIRE_DISH"));
                 _fuelAtStart = FireRig.Double("TR_LIVECHECK_COMETFIRE_FUEL");
-                _orientation = FireRig.Double("TR_LIVECHECK_COMETFIRE_ORIENTATION");
+                _bearing = FireRig.Double("TR_LIVECHECK_COMETFIRE_ORIENTATION");
+                _track = FireRig.Double("TR_LIVECHECK_COMETFIRE_TRACK");
+                _kg = FireRig.Double("TR_LIVECHECK_COMETFIRE_KG");
+                _engines = (int)FireRig.Long("TR_LIVECHECK_COMETFIRE_ENGINES");
+                _case = 6;
                 _stageClock = Clock;
-                if (_dish == null || _cometId == 0)
+                if (_dish == null || _cometId == 0 || _engines <= 0 || double.IsNaN(_kg) || double.IsNaN(_track))
                 {
-                    Fail("the load has no dish " + FireRig.Long("TR_LIVECHECK_COMETFIRE_DISH") + " or no comet to carry on");
+                    Fail("the load has no dish " + FireRig.Long("TR_LIVECHECK_COMETFIRE_DISH") + ", no comet to carry on, or not what the save phase said of it");
                     return;
                 }
                 string calibrated = _dish.Calibrate(out string line);
@@ -711,42 +909,47 @@ namespace TerraformingReloaded.LiveCheck
             }
         }
 
-        /// <summary>The saved burn back on the clock once its comet is in the sky, as the save left it, and the dish holding the link again.</summary>
+        /// <summary>The saved burn back on the clock once its comet is in the sky, committed where it was, and the dish holding the link again.</summary>
         private void WaitBack()
         {
+            if (CometSkyBodies.For(_cometId) != null)
+            {
+                Aim(0.0);
+            }
             BurnView burn = CometFireControl.Burns().FirstOrDefault(b => b.CometId == _cometId);
             if (burn.CometId != _cometId || !burn.OnClock)
             {
-                if (CometSkyBodies.For(_cometId) != null)
+                if (CometFireControl.EndedBurnsSoFar().Any(e => e.CometId == _cometId))
                 {
-                    Aim(0.0);
+                    // Back on the clock in a frame before the dish was turned back to it: it came down as the save left it.
+                    Info("loaded burn ended at once, the dish not yet back on the comet; judged as it landed");
+                    Next(Stage.Falling);
+                    return;
                 }
                 Overdue("comet " + _cometId + "'s burn back on the clock after the load", 120.0);
                 return;
             }
-            Aim(0.0);
             CometView view = CometMap.Views().FirstOrDefault(v => v.Id == _cometId);
-            _before = view;
             CometFireControl.Order order = CometFireControl.OrderOf(_dish.Id);
-            bool pass = view.State == MapCometState.Arrived && burn.DishId == _dish.Id && order.Throttle == 100.0 && order.Orientation == _orientation
-                && burn.Throttle == 1.0 && burn.Orientation == _orientation && Math.Abs(view.FuelLeft + burn.Now.Spent - _fuelAtStart) <= 1e-9 * Math.Max(1.0, _fuelAtStart)
-                && burn.Progress < 1.0;
-            _loadedBack = pass;
-            Info(string.Format(C, "loaded burn {0} | comet {1} | back on the clock at {2:R}, {3:R} s into its segment | dish {4} order: Throttle {5:R}, Orientation {6:R} | spent {7:R} of the {8:R} it started with | Progress {9:R}",
-                pass ? "PASS" : "FAIL", _cometId, burn.MarkClock, burn.MarkSeconds, burn.DishId, order.Throttle, order.Orientation, burn.Now.Spent, _fuelAtStart, burn.Progress));
+            bool pass = view.State == MapCometState.Arrived && burn.DishId == _dish.Id && order.Throttle == 100.0 && order.Orientation == _bearing
+                && burn.Throttle == 1.0 && burn.Orientation == _bearing && burn.SegmentCommitted && burn.Now.Committed && burn.Now.HasCommitPoint
+                && Math.Abs(view.FuelLeft + burn.Now.Spent - _fuelAtStart) <= 1e-9 * Math.Max(1.0, _fuelAtStart) && burn.Progress == 1.0;
+            Info(string.Format(C, "loaded burn {0} | comet {1} | back on the clock at {2:R}, {3:R} s into its stretch | dish {4} order: Throttle {5:R}, Orientation {6:R} | committed at ({7:R}, {8:R}), thrown {9:R} m/s | spent {10:R} of the {11:R} it started with | Progress {12:R}",
+                pass ? "PASS" : "FAIL", _cometId, burn.MarkClock, burn.MarkSeconds, burn.DishId, order.Throttle, order.Orientation, burn.Now.CommitX, burn.Now.CommitZ, burn.Now.Thrown,
+                burn.Now.Spent, _fuelAtStart, burn.Progress));
             if (!pass)
             {
-                Fail("the burn did not come back as it was saved, with its dish's order");
+                Fail("the burn did not come back as it was saved, committed, with its dish's order");
                 return;
             }
-            _case = 3;
             _burnSeenAt = Clock;
+            _committedSeenAt = Clock;
             Next(Stage.Burning);
         }
     }
 
     /// <summary>
-    /// -CometFireControl, phase "vanilla": the save phase make wrote, a comet burning and three parked, loaded by the
+    /// -CometFireControl, phase "vanilla": the save phase make wrote, a comet burning and the rest parked, loaded by the
     /// game without the mod. Only the game's own types. The dish must be there, the sky the world's own with no comet in it.
     /// </summary>
     internal sealed class CometFireVanilla

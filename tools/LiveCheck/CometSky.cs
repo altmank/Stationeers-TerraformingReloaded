@@ -226,7 +226,7 @@ namespace TerraformingReloaded.LiveCheck
             _dish.Hold();
             string calibrated = _dish.Calibrate(out string line);
             HoldPower();
-            List<Vector3> pads = CometFireControl.Pads(map.EntryNode);
+            List<Vector3> pads = FireRig.Pads(map.EntryNode);
             Info(string.Format(CultureInfo.InvariantCulture,
                 "set up | comet {0} from {1} ({2:R} delta-v) | {3:R} kg, {4} engines, {5:R} mol of fuel | pad {6} | dish {7}, Setting {8} | telescope {9} at {10} facing {11} | {12}",
                 _cometId, site.DisplayName, route, kg, engines, fuel, pad != null && pads.Count > 0 ? "on the map" : "MISSING", _dish.Id, setting,
@@ -379,24 +379,22 @@ namespace TerraformingReloaded.LiveCheck
             CelestialTuning tuning = Effective.Celestial;
             CometFireControl.Reading? r = CometFireControl.ReadingOf(_dish.Id);
             CometFireControl.View icon = CometFireControl.Views.FirstOrDefault(v => v.CometId == _cometId && v.DishId == _dish.Id);
-            List<Vector3> pads = CometFireControl.Pads(SpaceMap.Current.EntryNode);
             Vector3 at = _dish.Dish.ThingTransformPosition;
-            CometFireControl.NearestPad(pads, at.x, at.z, out double padX, out _, out double padZ);
-            double radius = CometFireControl.DiscRadius(tuning);
+            double half = CometFireControl.MapHalf();
             SkyFrame frame = CometSkyBodies.Frame().Value;
             SkyVector rule = CometSkyRules.Shipped.CometDirection(frame, shown.Orbit, CometFireControl.SimulationTimeAt(icon.Clock, frame));
-            GroundPoint under = CelestialRules.Shipped.SkyPoint(padX, padZ, rule.X, rule.Y, rule.Z, radius);
-            GroundPoint seenUnder = CelestialRules.Shipped.SkyPoint(padX, padZ, seen.X, seen.Y, seen.Z, radius);
+            GroundPoint under = FireControl.Shipped.CommitPoint(at.x, at.z, rule, half);
+            GroundPoint seenUnder = FireControl.Shipped.CommitPoint(at.x, at.z, seen, half);
             double gap = Math.Sqrt((seenUnder.X - icon.X) * (seenUnder.X - icon.X) + (seenUnder.Z - icon.Z) * (seenUnder.Z - icon.Z));
             double ratio = _dish.Dish.GetLogicValue(LogicType.Ratio);
             double hash = _dish.Dish.GetLogicValue(LogicType.CelestialHash);
             bool link = r != null && r.Value.Linked && r.Value.CometId == _cometId && off < 2.0 && Math.Abs(ratio - 7500.0 / tuning.CometLinkWatts) < 1e-9 && hash == shown.Body.Hash;
-            bool drawn = icon.CometId == _cometId && icon.Kind == CometFireControl.ViewKind.Under && Near(icon.PadX, padX) && Near(icon.PadZ, padZ)
-                && Math.Abs(icon.X - under.X) <= 1e-6 && Math.Abs(icon.Z - under.Z) <= 1e-6 && gap < 5.0;
+            bool drawn = icon.CometId == _cometId && icon.Kind == CometFireControl.ViewKind.Under && Near(icon.DishX, at.x) && Near(icon.DishZ, at.z)
+                && Math.Abs(icon.X - under.X) <= 1e-6 && Math.Abs(icon.Z - under.Z) <= 1e-6 && gap < 5.0 && FireRig.OnTheMap(icon.X, icon.Z);
             bool pass = link && drawn;
             Info(string.Format(CultureInfo.InvariantCulture,
-                "link {0} | dish {1} {2:0.######} deg off the comet | Ratio {3:R} | CelestialHash {4:R}, the body's {5} | icon {6} at ({7:0.###}, {8:0.###}), the rule's point under it at its clock ({9:0.###}, {10:0.###}), {11:0.###} m from the point under the game's own direction now | pad ({12:0.##}, {13:0.##}) disc {14:R} m | the map's text: {15}",
-                pass ? "PASS" : "FAIL", _dish.Id, off, ratio, hash, shown.Body.Hash, icon.Kind, icon.X, icon.Z, under.X, under.Z, gap, padX, padZ, radius,
+                "link {0} | dish {1} {2:0.######} deg off the comet | Ratio {3:R} | CelestialHash {4:R}, the body's {5} | icon {6} at ({7:0.###}, {8:0.###}), the map's sky rule's point under it at its clock ({9:0.###}, {10:0.###}), {11:0.###} m from the point under the game's own direction now | laid on the map from the dish at ({12:0.##}, {13:0.##}), the map {14:R} m from its middle | the map's text: {15}",
+                pass ? "PASS" : "FAIL", _dish.Id, off, ratio, hash, shown.Body.Hash, icon.Kind, icon.X, icon.Z, under.X, under.Z, gap, at.x, at.z, half,
                 CometSkyIcons.Describe(CometFireControl.Views).Replace("\r", "").Replace("\n", " / ")));
             if (!pass)
             {

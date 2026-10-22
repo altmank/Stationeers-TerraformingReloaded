@@ -161,6 +161,21 @@ namespace TerraformingReloaded.LiveCheck
             return made;
         }
 
+        /// <summary>Where a rocket comes to rest on each launch pad on the ground under Entry.</summary>
+        public static List<Vector3> Pads(SpaceMapNode entry)
+        {
+            List<Vector3> pads = new List<Vector3>();
+            foreach (NodeConnection connection in entry.ChildConnections)
+            {
+                SpaceMapNode child = connection?.Child;
+                if (child?.NodeType == NodeType.LaunchPad && child.Owner != null && !child.Owner.IsOrbital)
+                {
+                    pads.Add(child.Owner.RocketTransformPosition);
+                }
+            }
+            return pads;
+        }
+
         /// <summary>A new site with a deposit by the game's own discovery, at the nodes nearest the orbit first; null when none.</summary>
         public static SpaceMapNode Discover(SpaceMap map)
         {
@@ -226,33 +241,59 @@ namespace TerraformingReloaded.LiveCheck
             return shown?.Body == null ? new SkyVector(0.0, 0.0, 0.0) : Seen(shown.Body);
         }
 
-        /// <summary>Where the impact stands on the ground for a point the rule gives: the point itself inside the voxel world, the nearest edge column outside it (CometGround).</summary>
-        public static GroundPoint OnTheGround(GroundPoint point)
-        {
-            if (TerrainSystem.VoxelTerrain.Octree == null)
-            {
-                return point;
-            }
-            CometGround.Column column = CometGround.Shipped.ColumnFor(point.X, point.Z, TerrainSystem.VoxelConstants.Offset);
-            return new GroundPoint(column.X, column.Z);
-        }
-
         /// <summary>
-        /// Where the rule brings a comet down for the burn a landing records: its end on the sky's clock, what it
-        /// gave, the pad and the disc, the orbit this world gives the comet, and the fall. Null when it does not come
-        /// down by the rule.
+        /// Where the rule commits a comet for the burn a landing records: the point under it at the sky time it was
+        /// committed, laid on the map from the dish it records (the world's origin for the staging verb). NaN when
+        /// there is no sky.
         /// </summary>
-        public static FireImpact? RuleImpact(LandingView landing)
+        public static GroundPoint RuleCommitPoint(LandingView landing, out double heightDegrees)
         {
+            heightDegrees = double.NaN;
             SkyFrame? frame = CometSkyBodies.Frame();
             if (frame == null)
             {
-                return null;
+                return new GroundPoint(double.NaN, double.NaN);
             }
-            CelestialTuning tuning = Effective.Celestial;
             SkyOrbit orbit = CometSkyBodies.OrbitOf(frame.Value, landing.CometId);
-            return FireControl.Shipped.Impact(CometSkyRules.Shipped, frame.Value, orbit, landing.EndSimulationTime, landing.FallSeconds, landing.Backward, landing.Right,
-                tuning.OrbitSpeed, tuning.DeorbitDeltaV, landing.PadX, landing.PadZ, landing.Radius);
+            SkyVector seen = CometSkyRules.Shipped.CometDirection(frame.Value, orbit, landing.CommitSimulationTime);
+            heightDegrees = CometSkyRules.Shipped.BearingOf(seen).Height;
+            return FireControl.Shipped.CommitPoint(landing.DishX, landing.DishZ, seen, CometFireControl.MapHalf());
+        }
+
+        /// <summary>Where the rule lands a comet committed at <paramref name="commit"/> with the throw a landing records, through its fall, in its landing area.</summary>
+        public static GroundPoint RuleLanding(LandingView landing, GroundPoint commit) =>
+            FireControl.Shipped.Landing(commit, landing.ThrowEast, landing.ThrowNorth, landing.FallSeconds, landing.Extent);
+
+        /// <summary>Metres between two points on the ground.</summary>
+        public static double Apart(double ax, double az, double bx, double bz) => Math.Sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
+
+        /// <summary>Whether a point is on the map, the square of the voxel world's half-width.</summary>
+        public static bool OnTheMap(double x, double z) => Math.Abs(x) <= CometFireControl.MapHalf() + 1e-6 && Math.Abs(z) <= CometFireControl.MapHalf() + 1e-6;
+
+        /// <summary>The compass bearing of the throw a landing records, and how fast it is.</summary>
+        public static double ThrowBearing(LandingView landing, out double speed)
+        {
+            speed = Math.Sqrt(landing.ThrowEast * landing.ThrowEast + landing.ThrowNorth * landing.ThrowNorth);
+            return FireControl.BearingOf(landing.ThrowEast, landing.ThrowNorth);
+        }
+
+        /// <summary>The way the point under a parked comet moves on the ground now, from the world's origin, and the bearing straight back along it.</summary>
+        public static double BackAlongTrack(int cometId, double dishX, double dishZ)
+        {
+            SkyFrame? frame = CometSkyBodies.Frame();
+            return frame == null ? double.NaN : CometFireControl.Orientation(CometFireControl.TrackAt(cometId, dishX, dishZ, frame.Value, Clock) + 180.0);
+        }
+
+        /// <summary>A comet's height in the sky by the rule, this many real seconds from now.</summary>
+        public static double HeightIn(int cometId, double seconds)
+        {
+            SkyFrame? frame = CometSkyBodies.Frame();
+            CometSkyBodies.Shown shown = CometSkyBodies.For(cometId);
+            if (frame == null || shown == null)
+            {
+                return double.NaN;
+            }
+            return CometSkyRules.Shipped.BearingOf(CometSkyRules.Shipped.CometDirection(frame.Value, shown.Orbit, CometFireControl.SimulationTimeAt(Clock + seconds, frame.Value))).Height;
         }
 
         /// <summary>The fuel by the rocket rule a burn spent to give this Δv from a comet with this fuel aboard at its start, at one throttle all through.</summary>

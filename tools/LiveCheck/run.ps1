@@ -153,36 +153,48 @@
                direction at the same clock time (compared here), the telescope locked again, and a storm
                blanking its orbit readings while it keeps the lock. The third loads the same save with the
                mod removed: it must load, the telescope there and no comet in the sky.
-    -CometLand  Comets brought down from Entry (docs/COMET-ROCKETS.md, stage 6), each by terraform comet
-               down, which stands for a dish's burn ending; -CometFireControl proves the burn itself. A launch
+    -CometLand  Comets brought down from Entry (docs/COMET-ROCKETS.md, stage 6, and "Landing on and off the
+               map"), each by terraform comet down once it is up in the sky, which stands for a dish at the
+               world's origin committing it and throwing it; -CometFireControl proves the burn itself. A launch
                pad, a rocket at Entry with a Rocket Celestial Tracker, and a Ground Telescope. Three instances
-               of one world. The first parks five comets from a real site; a burn too short to bring the last
-               down is refused; then four come down, one at a time: A straight down, B a mineral comet 200 m/s
-               back and 60 to the right, C 120 m/s back, each landing where the rule puts its burn on the fuel
-               the rocket rule says, in the disc around the pad nearest the world's origin, leaving the map at
-               once and the sky at the game tick's main-thread moment with the tracker on it set back, giving
-               the planet each gas's arriving moles exactly (B taking the rule's moles in the planet's own
-               proportions), stored heat in kelvin unchanged; D is saved 8 s into its fall with E still parked.
-               Every burn must warn with the fall's seconds and where it lands. The second loads it: D must
-               fall on and land at the clock time it was saved to, its event made again, warned again, its
-               gas in once. The third loads the same save with the mod removed: it must load, the rocket there
-               and idle, no comet in the sky.
+               of one world. The first parks five comets from a real site; a throw the last one's fuel cannot
+               give is refused; then four come down, one at a time: A committed and not thrown, landing at the
+               point under it laid on the map from the origin; B a mineral comet thrown 60 m/s south-east; C
+               thrown 140 m/s west, past the map's edge into the band, where its zone pass must hit nothing;
+               each landing where the rule puts its burn, 50 m from where it committed for every m/s thrown,
+               on the fuel the rocket rule says, leaving the map at once and the sky at the game tick's
+               main-thread moment with the tracker on it set back, giving the planet each gas's arriving moles
+               exactly (B taking the rule's moles in the planet's own proportions), stored heat in kelvin
+               unchanged; D, thrown 20 m/s north, is saved 8 s into its fall with E still parked. Every burn
+               must warn with the fall's seconds and where it lands. The second loads it: D must fall on and
+               land at the clock time it was saved to, its event made again, warned again, its gas in once. The
+               third loads the same save with the mod removed: it must load, the rocket there and idle, no
+               comet in the sky.
     -CometFireControl  Comets brought down from the ground by a Satellite dish (docs/COMET-ROCKETS.md, "Ground
-               fire control"). A launch pad and a Large Satellite Dish at 7,500 W, held on and powered and
-               pointed by its own angles. Three instances of one world. The first parks four comets from a
-               real site and, each time one is well up in the sky: pointed 15 degrees off, no link and the
-               dish's own Ratio; pointed at it, the link and its readouts; unpowered, no link; Throttle 100
-               while off it, no burn and no fuel spent; A, Throttle 100 pushing 20 degrees right past Progress
-               2 then Throttle 0, landing where the rule puts the burn's own record, the Map motherboard's
-               icon in its last frame the rule's for a burn ending then; B, the dish turned away past Progress
-               1.5, landing where the rule puts the burn it had; C, Throttle 0 at Progress 0.3, parked with
-               the rule's fuel left; D saved 3 s into its burn. The second loads it: the burn back on the
-               clock as the mod saved it (the two lines compared here), the dish's order kept, carried on past
-               Progress 1.5 to land where the rule puts it. The third loads the same save with the mod
-               removed: it must load, the dish there and no comet in the sky.
+               fire control" and "Landing on and off the map"). A launch pad and a Large Satellite Dish at
+               7,500 W, held on and powered and pointed by its own angles; every burn pushes on the compass
+               bearing straight back along the comet's track until it is committed. Three instances of one
+               world. The first parks seven comets from a real site and, each time one suits the case: pointed
+               15 degrees off, no link and the dish's own Ratio; pointed at it, the link, its readouts and the
+               Map motherboard's point under it laid on the map from the dish; unpowered, no link; Throttle 100
+               while off it, no burn and no fuel spent; A, committed and thrown on for 3 s, landing where the
+               rule puts the commitment point and 50 m for every m/s thrown along the bearing, the icon in its
+               last frame the rule's for a burn ending then; B, the dish turned away 1.5 s into a throw planned
+               for 4, landing on the same line, short; C, Throttle 0 at Progress 0.3, parked with the rule's
+               fuel left; H, committed as it sets a few degrees up, starting down near the map's edge; O,
+               committed at the highest point of the highest pass to come, starting down nearest the dish; E,
+               committed and thrown outward past the map's edge, landing in the band with nothing hit; D saved
+               2 s into its throw. The second loads it: the burn back on the clock as the mod saved it (the two
+               lines compared here), committed where it was, the dish's order kept, carried on 1 s to land where
+               the rule puts it. The third loads the same save with the mod removed: it must load, the dish
+               there and no comet in the sky.
     -CometZones  What an impact does near where it lands (docs/COMET-ROCKETS.md, "Near the impact", stage 7).
-               Two instances of one world. The first sets the cap on rocks that hit to 4, sends a console
-               comet of a million moles far from everything and, while it falls, builds real structures from
+               Two instances of one world. The first calls and calls off four console comets from the world's
+               origin: 100,000 mol with range=300 must land at its safe distance, the falling rocks' reach;
+               one with range= past where its fireball is seen at the distance it is seen to; a preview of
+               1e7 with range=500 at 500 m; a preview of 1e9, too big to be both safe and seen, at its safe
+               distance, each reply saying so. It sets the cap on rocks that hit to 4, sends a console
+               comet of a million moles halfway between its safe distance and its sight and, while it falls, builds real structures from
                the game's prefabs on a line out from where it lands: a Reinforced Wall, an Airlock and a solar
                panel in ground zero; a Reinforced Composite Window, a Composite Window, a solar panel and a
                frame in the fireball, and an Airlock the wave leaves standing there; eight frames at the inner
@@ -193,7 +205,8 @@
                rock's damage only where a rock came down, the rocks the rule's for the places the pass found and
                the cap taken by the nearest, and one pass over every structure in the world. Then a comet
                made at a site and brought down from Entry by terraform comet down once it is well up in the
-               sky, the same line built out from where its fall lands it and judged the same way, and the world
+               sky, committed from the origin and thrown from the point under it to a target south-east, where
+               it must land, the same line built out from there and judged the same way, and the world
                saved. The second loads it: every
                structure's state must be what it was at the save.
     -CometDebug  The console verbs for staging a comet situation by hand (docs/COMET-ROCKETS.md, "Staging a
@@ -1491,7 +1504,7 @@ try {
         $judged | Write-Host
 
         $problems = @($judged -match ' FAIL ')
-        foreach ($want in '^too short PASS', '^burn A PASS', '^sky A PASS', '^impact A PASS', '^burn B PASS', '^sky B PASS', '^impact B PASS', '^burn C PASS', '^sky C PASS', '^impact C PASS', '^burn D PASS', '^falling PASS') {
+        foreach ($want in '^too far PASS', '^burn A PASS', '^sky A PASS', '^impact A PASS', '^burn B PASS', '^sky B PASS', '^impact B PASS', '^burn C PASS', '^sky C PASS', '^impact C PASS', '^band PASS', '^burn D PASS', '^falling PASS') {
             if (@($first -match $want).Count -ne 1) { $problems += "the first instance did not print one '$($want.TrimStart('^'))' line" }
         }
         foreach ($want in '^loaded PASS', '^impact D PASS', '^done') {
@@ -1499,17 +1512,17 @@ try {
         }
         if (@($judged -match '^warning [A-D] PASS').Count -ne 4) { $problems += 'not every burn warned with its fall and where it lands' }
         if ($problems.Count -gt 0) { throw "LiveCheck FAILED: $($problems -join ' / ')" }
-        Write-Host 'LiveCheck OK: a burn too short to bring a comet down was refused and cost nothing; four comets came down by terraform comet down, each where the rule puts its burn, on the fuel the rocket rule says, in the disc around the pad nearest the world''s origin; a mineral comet took the rule''s moles of the planet''s air in its own proportions; each left the map at once and the sky at the game tick''s main-thread moment, a Rocket Celestial Tracker on it set back and nothing thrown; every burn warned with the fall''s seconds and where it lands; each ice comet gave the planet its arriving moles exactly, every landing with the stored heat in kelvin unchanged; a save during a fall loaded to land at the same clock time, its event made again and its gas delivered once; and the unmodded game loaded that save with a comet falling and one parked.'
+        Write-Host 'LiveCheck OK: a throw a comet''s fuel cannot give was refused and cost nothing; four comets came down by terraform comet down, each committed at the point under it laid on the map from the world''s origin and landing 50 m further along its bearing for every m/s thrown, on the fuel the rocket rule says, one thrown past the map''s edge into the band where it hit nothing; a mineral comet took the rule''s moles of the planet''s air in its own proportions; each left the map at once and the sky at the game tick''s main-thread moment, a Rocket Celestial Tracker on it set back and nothing thrown; every burn warned with the fall''s seconds and where it lands; each ice comet gave the planet its arriving moles exactly, every landing with the stored heat in kelvin unchanged; a save during a fall loaded to land at the same clock time, its event made again and its gas delivered once; and the unmodded game loaded that save with a comet falling and one parked.'
         return
     }
 
     if ($CometFireControl) {
-        # Three instances of one world: the link, the engines only while linked, three burns landed or left parked,
-        # and a save in the fourth; the load, the burn going on to land; the same save without the mod.
-        if ($TimeoutSeconds -lt 3600) { $TimeoutSeconds = 3600 }
+        # Three instances of one world: the link, the engines only while linked, six burns landed or left parked,
+        # and a save in the seventh; the load, the burn going on to land; the same save without the mod.
+        if ($TimeoutSeconds -lt 7200) { $TimeoutSeconds = 7200 }
         $station = 'trcometfire'
         $log = Invoke-Game @('-file', 'start', $station, $World) @{ TR_LIVECHECK_INJECT = '0'; TR_LIVECHECK_COMETFIRE = 'make' } `
-            { param($l) @($l -match 'LiveCheck: fire (phase make done|FAIL)').Count -gt 0 } 'the link, three burns, and a save in the fourth'
+            { param($l) @($l -match 'LiveCheck: fire (phase make done|FAIL)').Count -gt 0 } 'the link, six burns, and a save in the seventh'
         Assert-ModLive $log
         Start-Sleep -Seconds 3
         $made = @(Get-Content $bepLog)
@@ -1521,15 +1534,16 @@ try {
         Write-Host "  the whole log is in $keptMake"
         $failed = @($first -match '^FAIL')
         if ($failed.Count -gt 0) { throw "LiveCheck FAILED: $($failed -join ' / ')" }
-        $pattern = '^ids \| comet (\d+) \| dish (\d+) \| fuel at start (\S+) \| kg (\S+) \| engines (\d+) \| orientation (\S+)$'
+        $pattern = '^ids \| comet (\d+) \| dish (\d+) \| fuel at start (\S+) \| kg (\S+) \| engines (\d+) \| orientation (\S+) \| track (\S+)$'
         $ids = @($first -match $pattern)
         if ($ids.Count -ne 1 -or $ids[0] -notmatch $pattern) { throw 'LiveCheck FAILED: the first instance reported no comet burning at the save and no dish.' }
-        $comet = $Matches[1]; $dish = $Matches[2]; $fuel = $Matches[3]; $orientation = $Matches[6]
+        $comet = $Matches[1]; $dish = $Matches[2]; $fuel = $Matches[3]; $kg = $Matches[4]; $engines = $Matches[5]; $orientation = $Matches[6]; $track = $Matches[7]
         $files = @(Get-ChildItem (Join-Path $saveDir $station) -Recurse -File -Filter '*.save' -ErrorAction SilentlyContinue)
         if ($files.Count -eq 0) { throw "LiveCheck FAILED: no save was written under saves\$station." }
 
         $log = Invoke-Game @('-file', 'start', $station, $World) @{ TR_LIVECHECK_INJECT = '0'; TR_LIVECHECK_COMETFIRE = 'load'; TR_LIVECHECK_COMETFIRE_COMET = $comet
-                TR_LIVECHECK_COMETFIRE_DISH = $dish; TR_LIVECHECK_COMETFIRE_FUEL = $fuel; TR_LIVECHECK_COMETFIRE_ORIENTATION = $orientation } `
+                TR_LIVECHECK_COMETFIRE_DISH = $dish; TR_LIVECHECK_COMETFIRE_FUEL = $fuel; TR_LIVECHECK_COMETFIRE_ORIENTATION = $orientation
+                TR_LIVECHECK_COMETFIRE_TRACK = $track; TR_LIVECHECK_COMETFIRE_KG = $kg; TR_LIVECHECK_COMETFIRE_ENGINES = $engines } `
             { param($l) @($l -match 'LiveCheck: fire (done|FAIL)').Count -gt 0 } 'the save to load and the burn to go on and land'
         Assert-ModLive $log
         $loaded = @($log)
@@ -1573,18 +1587,19 @@ try {
         $third = @(@($log -match 'LiveCheck: fire vanilla ') | ForEach-Object { $_ -replace '.*LiveCheck: ', '' })
         $third | Write-Host
         Write-Host "  the whole log is in $keptVanilla"
-        $judged += "fire unmodded $(if (@($third -match '^fire vanilla PASS').Count -eq 1) { 'PASS' } else { 'FAIL' }) | the unmodded game loaded the save, a comet burning and three parked, with $(@(Get-Rows $log).Count) planet samples"
+        $judged += "fire unmodded $(if (@($third -match '^fire vanilla PASS').Count -eq 1) { 'PASS' } else { 'FAIL' }) | the unmodded game loaded the save, a comet burning and the rest parked, with $(@(Get-Rows $log).Count) planet samples"
         $judged | Write-Host
 
         $problems = @($judged -match ' FAIL ')
-        foreach ($want in '^link off PASS', '^link on PASS', '^link unpowered PASS', '^link repowered PASS', '^no link no burn PASS', '^burn A PASS', '^impact A PASS', '^burn B PASS', '^impact B PASS', '^short C PASS', '^saving ') {
+        foreach ($want in '^link off PASS', '^link on PASS', '^link unpowered PASS', '^link repowered PASS', '^no link no burn PASS', '^burn A PASS', '^impact A PASS', '^burn B PASS', '^impact B PASS', '^short C PASS', '^burn H PASS', '^impact H PASS', '^burn O PASS', '^impact O PASS', '^burn E PASS', '^impact E PASS', '^band E PASS', '^saving ') {
             if (@($first -match $want).Count -ne 1) { $problems += "the first instance did not print one '$($want.TrimStart('^'))' line" }
         }
-        foreach ($want in '^loaded burn PASS', '^burn D PASS', '^impact D PASS', '^done') {
+        foreach ($want in '^burn D PASS', '^impact D PASS', '^done') {
             if (@($second -match $want).Count -ne 1) { $problems += "the second instance did not print one '$($want.TrimStart('^'))' line" }
         }
+        if (@($second -match '^loaded burn PASS').Count -ne 1 -and @($second -match '^loaded burn ended at once').Count -ne 1) { $problems += "the second instance did not print one 'loaded burn PASS' line" }
         if ($problems.Count -gt 0) { throw "LiveCheck FAILED: $($problems -join ' / ')" }
-        Write-Host 'LiveCheck OK: a Satellite dish held the link with a parked comet only when pointed at it and powered, reading out the dish''s own rule; Throttle on a dish off the comet ran no engines and spent no fuel; a burn by the rocket rule pushing to the right landed where the rule puts the burn''s own record, the Map motherboard''s icon in its last frame the rule''s for a burn ending then; a burn cut short by the dish turning away landed where the rule puts the burn it had; a burn too short to bring a comet down left it parked with the rule''s fuel; a save during a burn loaded with the burn as saved and the dish''s order kept, and the burn went on to land where the rule puts it; and the unmodded game loaded that save.'
+        Write-Host 'LiveCheck OK: a Satellite dish held the link with a parked comet only when pointed at it and powered, reading out the dish''s own rule and drawing the point under it from the dish; Throttle on a dish off the comet ran no engines and spent no fuel; a burn pushing back along the comet''s track committed it at the point under it, laid on the map from the dish, and threw it along its bearing 50 m for every m/s after that, the Map motherboard''s icon in its last frame the rule''s for a burn ending then; a throw cut short by the dish turning away landed on the same line, short; a burn too short to commit a comet left it parked with the rule''s fuel; a comet committed as it set started down near the map''s edge, one committed at the highest pass near the dish; a throw past the map''s edge landed in the band and broke nothing; a save during a committed throw loaded with the burn as saved and the dish''s order kept, and the burn went on to land where the rule puts it; and the unmodded game loaded that save.'
         return
     }
 
@@ -1658,12 +1673,15 @@ try {
             $structures = @($first -match "^structure $case ")
             if ($structures.Count -lt 20 -or @($structures -match "^structure $case PASS").Count -ne $structures.Count) { $problems += "case ${case}: $($structures.Count) structures judged, not all PASS" }
         }
-        foreach ($want in '^grid edge PASS', '^grid throws PASS') {
+        foreach ($want in '^grid edge PASS', '^grid throws PASS', '^place S PASS', '^place P PASS', '^rocket PASS') {
             if (@($first -match $want).Count -ne 1) { $problems += "the first instance did not print one '$($want.TrimStart('^'))' line" }
+        }
+        foreach ($case in 'V', 'T') {
+            if (@($first -match "^place $case (PASS|skipped)").Count -ne 1) { $problems += "the first instance did not print one 'place $case PASS' or 'skipped' line" }
         }
         if (@($second -match '^done').Count -ne 1) { $problems += "the second instance did not print one 'done' line" }
         if ($problems.Count -gt 0) { throw "LiveCheck FAILED: $($problems -join ' / ')" }
-        Write-Host 'LiveCheck OK: a console comet and a comet brought down by rocket each landed by a line of real structures; ground zero destroyed what stood in it whatever its limit, the fireball burned what stood in it by the stated amount, the wave broke, creaked or left each by its own limit, rocks came down only on places in the falling rocks, as the rule gives for the places the pass found, the nearest taking the cap, and did a rock''s damage there and nowhere else; each impact was one pass over every structure in the world; and every structure was as it was at the save after the load.'
+        Write-Host 'LiveCheck OK: a console comet asked to land nearer than is safe came down at the falling rocks'' reach, one asked past where its fireball is seen came in to there, a preview landed where it was asked, and one too big to be both safe and seen landed at its safe distance out of sight, each reply saying so; a console comet and a comet brought down by rocket, thrown from the point under it to a target, each landed by a line of real structures, the rocket comet on its target; ground zero destroyed what stood in it whatever its limit, the fireball burned what stood in it by the stated amount, the wave broke, creaked or left each by its own limit, rocks came down only on places in the falling rocks, as the rule gives for the places the pass found, the nearest taking the cap, and did a rock''s damage there and nowhere else; each impact was one pass over every structure in the world; and every structure was as it was at the save after the load.'
         return
     }
 

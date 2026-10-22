@@ -866,19 +866,22 @@ namespace TerraformingReloaded.Stage8
             long dish = Bus.L(host, "dish");
             double t = Bus.D(host, "t");
             BurnState? state = CometFireControl.StateAt(comet, t);
-            FireImpact? impact = CometFireControl.ImpactIfEndedAt(comet, t);
+            GroundPoint? impact = CometFireControl.LandingIfEndedAt(comet, t);
             CometFireControl.View icon = CometFireControl.Views.FirstOrDefault(v => v.CometId == comet && v.DishId == dish);
             if (state == null || impact == null || icon.CometId != comet)
             {
                 TooLong("this game's copy of the server's burn and its icon", 60.0);
                 return;
             }
-            double given = Math.Max(Math.Abs(state.Value.Backward - Bus.D(host, "backward")), Math.Abs(state.Value.Right - Bus.D(host, "right")));
-            double landOff = Math.Max(Math.Abs(impact.Value.Ground.X - Bus.D(host, "x")), Math.Abs(impact.Value.Ground.Z - Bus.D(host, "z")));
-            bool atClock = given <= 1e-9 * Math.Max(1.0, Math.Abs(Bus.D(host, "backward"))) && ModState.Near(state.Value.Spent, Bus.D(host, "spent"), 1e-9) && landOff <= 1e-6;
+            double given = Math.Max(Math.Max(Math.Abs(state.Value.Backward - Bus.D(host, "backward")), Math.Abs(state.Value.Right - Bus.D(host, "right"))),
+                Math.Max(Math.Abs(state.Value.ThrowEast - Bus.D(host, "east")), Math.Abs(state.Value.ThrowNorth - Bus.D(host, "north"))));
+            double committedOff = Math.Max(Math.Abs(state.Value.CommitX - Bus.D(host, "commitx")), Math.Abs(state.Value.CommitZ - Bus.D(host, "commitz")));
+            double landOff = Math.Max(Math.Abs(impact.Value.X - Bus.D(host, "x")), Math.Abs(impact.Value.Z - Bus.D(host, "z")));
+            bool atClock = given <= 1e-9 * Math.Max(1.0, Math.Abs(Bus.D(host, "backward"))) && ModState.Near(state.Value.Spent, Bus.D(host, "spent"), 1e-9) && landOff <= 1e-6
+                && committedOff <= 1e-6 && state.Value.Committed;
             // This game's icon is the rule's for a burn ending at the icon's own clock.
-            FireImpact? atIcon = CometFireControl.ImpactIfEndedAt(comet, icon.Clock);
-            bool selfConsistent = icon.Kind == CometFireControl.ViewKind.IfEndedNow && atIcon != null && Math.Abs(atIcon.Value.Ground.X - icon.X) <= 1e-6 && Math.Abs(atIcon.Value.Ground.Z - icon.Z) <= 1e-6;
+            GroundPoint? atIcon = CometFireControl.LandingIfEndedAt(comet, icon.Clock);
+            bool selfConsistent = icon.Kind == CometFireControl.ViewKind.IfEndedNow && atIcon != null && Math.Abs(atIcon.Value.X - icon.X) <= 1e-6 && Math.Abs(atIcon.Value.Z - icon.Z) <= 1e-6;
             // The Map motherboard, drawn here: the panel's own trackables with the comet's icon among them.
             MapMotherboard board = Referencable.Find<MapMotherboard>(Bus.L(flying, "mapboard"));
             MapMotherboardPanel panel = board == null ? null : AccessTools.Field(typeof(MapMotherboard), "_panel")?.GetValue(board) as MapMotherboardPanel;
@@ -898,9 +901,9 @@ namespace TerraformingReloaded.Stage8
                 drawn = string.Format(Bus.C, "the panel draws {0} trackables; the comet's icon {1} at ({2:0.###}, {3:0.###}) {4}", data?.Count ?? -1, id, mine.X, mine.Z, icons ? "drawn" : "NOT drawn");
             }
             Bus.Judge("client burn and map motherboard icon", atClock && selfConsistent && icons, string.Format(Bus.C,
-                "dish {0}'s burn of comet {1} at the server's clock {2:R}: backward {3:R} right {4:R} m/s, {5:R} mol spent, {6:E2} m/s from the server's; lands ({7:R}, {8:R}) if it ends then, {9:E2} m from the server's | this game's icon {10} at ({11:R}, {12:R}), the rule's for its own clock {13} | {14}",
-                dish, comet, t, state.Value.Backward, state.Value.Right, state.Value.Spent, given, impact.Value.Ground.X, impact.Value.Ground.Z, landOff, icon.Kind, icon.X, icon.Z,
-                selfConsistent ? "agrees" : "DIFFERS", drawn));
+                "dish {0}'s burn of comet {1} at the server's clock {2:R}: committed at ({3:R}, {4:R}), {5:E2} m from the server's, backward {6:R} right {7:R} m/s, thrown {8:R} east {9:R} north, {10:R} mol spent, {11:E2} m/s from the server's; lands ({12:R}, {13:R}) if it ends then, {14:E2} m from the server's | this game's icon {15} at ({16:R}, {17:R}), the rule's for its own clock {18} | {19}",
+                dish, comet, t, state.Value.CommitX, state.Value.CommitZ, committedOff, state.Value.Backward, state.Value.Right, state.Value.ThrowEast, state.Value.ThrowNorth, state.Value.Spent,
+                given, impact.Value.X, impact.Value.Z, landOff, icon.Kind, icon.X, icon.Z, selfConsistent ? "agrees" : "DIFFERS", drawn));
             Bus.Write("client.burn-done", new Dictionary<string, string> { { "clock", Bus.R(Clock) } });
             Next("fall");
         }

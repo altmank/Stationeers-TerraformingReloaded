@@ -454,32 +454,25 @@ namespace TerraformingReloaded.Stage8
         public static double PremixKgPerMole() => CelestialRules.PremixKgPerMole(Mole.MolarMass(Chemistry.GasType.Methane), Mole.MolarMass(Chemistry.GasType.Oxygen));
 
         /// <summary>
-        /// Where the rule brings a comet down for the burn a landing records, on the ground as the impact stands
-        /// (the nearest edge column outside the voxel world): the burn's end on the sky's clock, what it gave, the
-        /// pad and the disc, the orbit this world gives the comet, and the fall. Null when it does not come down.
+        /// Where the rule brings a comet down for the burn a landing records: the point under it at the sky time it was
+        /// committed, laid on the map from the dish it records, moved by its throw through the fall and held to its
+        /// landing area. Null without a sky, or when the landing records no commitment.
         /// </summary>
         public static GroundPoint? RuleLanding(LandingView landing)
         {
             SkyFrame? frame = CometSkyBodies.Frame();
-            if (frame == null)
+            if (frame == null || double.IsNaN(landing.CommitSimulationTime))
             {
                 return null;
             }
-            CelestialTuning tuning = Effective.Celestial;
             SkyOrbit orbit = CometSkyBodies.OrbitOf(frame.Value, landing.CometId);
-            FireImpact? found = FireControl.Shipped.Impact(CometSkyRules.Shipped, frame.Value, orbit, landing.EndSimulationTime, landing.FallSeconds, landing.Backward, landing.Right,
-                tuning.OrbitSpeed, tuning.DeorbitDeltaV, landing.PadX, landing.PadZ, landing.Radius);
-            if (found == null)
+            SkyVector seen = CometSkyRules.Shipped.CometDirection(frame.Value, orbit, landing.CommitSimulationTime);
+            GroundPoint commit = FireControl.Shipped.CommitPoint(landing.DishX, landing.DishZ, seen, CometFireControl.MapHalf());
+            if (Math.Abs(commit.X - landing.CommitX) > 1e-6 || Math.Abs(commit.Z - landing.CommitZ) > 1e-6)
             {
                 return null;
             }
-            GroundPoint point = found.Value.Ground;
-            if (TerrainSystem.VoxelTerrain.Octree == null)
-            {
-                return point;
-            }
-            CometGround.Column column = CometGround.Shipped.ColumnFor(point.X, point.Z, TerrainSystem.VoxelConstants.Offset);
-            return new GroundPoint(column.X, column.Z);
+            return FireControl.Shipped.Landing(commit, landing.ThrowEast, landing.ThrowNorth, landing.FallSeconds, landing.Extent);
         }
 
         /// <summary>The Map motherboard's id for a dish's comet icon: below every thing's, one for each dish (CometSkyIcons).</summary>

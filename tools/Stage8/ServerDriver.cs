@@ -651,9 +651,13 @@ namespace TerraformingReloaded.Stage8
         // ---- A: brought down by the dish, beside the player ------------------------------------------------------
 
         /// <summary>
-        /// On a pass rising well into the sky, the dish pointed at A every frame and ordered Throttle 25, as a chip
-        /// writes it; once the burn has brought A down, its state and its landing at this clock for the client.
+        /// On a pass rising well into the sky, the dish pointed at A every frame and ordered Throttle 25 on the compass
+        /// bearing straight back along the way the point under A is moving, as a chip writes it; once the burn has
+        /// committed A and thrown it 2 s, its state and its landing at this clock for the client.
         /// </summary>
+        private double _committedA = double.NaN;
+        private double _nearestA = double.PositiveInfinity;
+
         private void BurnA()
         {
             CometSkyBodies.Shown shown = CometSkyBodies.For(_cometA);
@@ -675,10 +679,12 @@ namespace TerraformingReloaded.Stage8
                     return;
                 }
                 _dish.Point(seen);
-                _dish.Dish.SetLogicValue(LogicType.Orientation, 0.0);
+                Vector3 at = _dish.Dish.ThingTransformPosition;
+                double back = CometFireControl.Orientation(CometFireControl.TrackAt(_cometA, at.x, at.z, frame.Value, Clock) + 180.0);
+                _dish.Dish.SetLogicValue(LogicType.Orientation, back);
                 _dish.Dish.SetLogicValue(LogicType.Throttle, 25.0);
                 _burning = true;
-                Bus.Info(string.Format(Bus.C, "order A | comet {0} at height {1:0.#}, rising | dish {2} Throttle 25, Orientation 0", _cometA, height, _dish.Id));
+                Bus.Info(string.Format(Bus.C, "order A | comet {0} at height {1:0.#}, rising | dish {2} Throttle 25, Orientation {3:R}, straight back along its track", _cometA, height, _dish.Id, back));
                 return;
             }
             double off = _dish.Point(seen);
@@ -688,17 +694,27 @@ namespace TerraformingReloaded.Stage8
                 Overdue("comet A's burn starting", 30.0);
                 return;
             }
-            if (burn.Progress < 1.2)
+            if (!burn.Now.Committed)
+            {
+                return;
+            }
+            if (double.IsNaN(_committedA))
+            {
+                _committedA = Clock;
+            }
+            if (Clock - _committedA < 2.0)
             {
                 return;
             }
             double t = Clock;
             BurnState? state = CometFireControl.StateAt(_cometA, t);
-            FireImpact? impact = CometFireControl.ImpactIfEndedAt(_cometA, t);
+            GroundPoint? impact = CometFireControl.LandingIfEndedAt(_cometA, t);
             CometFireControl.Reading? reading = CometFireControl.ReadingOf(_dish.Id);
-            bool link = reading != null && reading.Value.Linked && reading.Value.CometId == _cometA && burn.DishId == _dish.Id && burn.Throttle == 0.25 && state != null && impact != null;
-            Bus.Judge("server link A", link, string.Format(Bus.C, "dish {0} {1:0.###} deg off comet {2}, linked {3}, commanding its burn at throttle {4:R} | at clock {5:R}: backward {6:R} m/s, {7:R} mol spent, Progress {8:R}, lands ({9:R}, {10:R}) if it ends then",
-                _dish.Id, off, _cometA, reading?.Linked, burn.Throttle, t, state?.Backward, state?.Spent, burn.Progress, impact?.Ground.X, impact?.Ground.Z));
+            bool link = reading != null && reading.Value.Linked && reading.Value.CometId == _cometA && burn.DishId == _dish.Id && burn.Throttle == 0.25 && state != null && impact != null
+                && burn.Progress == 1.0;
+            Bus.Judge("server link A", link, string.Format(Bus.C, "dish {0} {1:0.###} deg off comet {2}, linked {3}, commanding its burn at throttle {4:R} | at clock {5:R}: committed at ({6:R}, {7:R}), backward {8:R} m/s, thrown {9:R} east {10:R} north, {11:R} mol spent, Progress {12:R}, lands ({13:R}, {14:R}) if it ends then",
+                _dish.Id, off, _cometA, reading?.Linked, burn.Throttle, t, state?.CommitX, state?.CommitZ, state?.Backward, state?.ThrowEast, state?.ThrowNorth, state?.Spent, burn.Progress,
+                impact?.X, impact?.Z));
             if (!link)
             {
                 Bus.Abort("the dish does not command comet A's burn");
@@ -708,12 +724,17 @@ namespace TerraformingReloaded.Stage8
             Bus.Write("server.burn", new Dictionary<string, string>
             {
                 { "t", Bus.R(t) }, { "comet", _cometA.ToString(Bus.C) }, { "dish", _dish.Id.ToString(Bus.C) }, { "backward", Bus.R(state.Value.Backward) }, { "right", Bus.R(state.Value.Right) },
-                { "spent", Bus.R(state.Value.Spent) }, { "x", Bus.R(impact.Value.Ground.X) }, { "z", Bus.R(impact.Value.Ground.Z) },
+                { "east", Bus.R(state.Value.ThrowEast) }, { "north", Bus.R(state.Value.ThrowNorth) }, { "commitx", Bus.R(state.Value.CommitX) }, { "commitz", Bus.R(state.Value.CommitZ) },
+                { "spent", Bus.R(state.Value.Spent) }, { "x", Bus.R(impact.Value.X) }, { "z", Bus.R(impact.Value.Z) },
             });
             Next("burn icons");
         }
 
-        /// <summary>The burn goes on until the client has judged it and the landing it would give is near the world's middle; then Throttle 0.</summary>
+        /// <summary>
+        /// Once the client has judged the burn, it is thrown toward the world's middle, as a chip with the target's X and Z
+        /// would order it: the bearing from where it would land now to the middle; Throttle 0 once the landing it gives
+        /// is near the middle, or passes it, or the comet is low.
+        /// </summary>
         private void BurnWait()
         {
             CometSkyBodies.Shown shown = CometSkyBodies.For(_cometA);
@@ -727,17 +748,27 @@ namespace TerraformingReloaded.Stage8
             Vector3 v = shown.Body.WorldVector;
             SkyVector seen = new SkyVector(v.x, v.y, v.z);
             _dish.Point(seen);
-            FireImpact? now = CometFireControl.ImpactIfEndedAt(_cometA, Clock);
-            double fromMiddle = now == null ? double.PositiveInfinity : Math.Sqrt(now.Value.Ground.X * now.Value.Ground.X + now.Value.Ground.Z * now.Value.Ground.Z);
+            GroundPoint? now = CometFireControl.LandingIfEndedAt(_cometA, Clock);
+            double fromMiddle = now == null ? double.PositiveInfinity : Math.Sqrt(now.Value.X * now.Value.X + now.Value.Z * now.Value.Z);
             bool judged = Bus.Has("client.burn-done") || Time.realtimeSinceStartup - _stageReal > 120f;
             bool low = CometSkyRules.Shipped.BearingOf(seen).Height < 8.0;
-            if (!((judged && fromMiddle < 1300.0) || low || burn.Progress >= 3.6))
+            if (judged && now != null && fromMiddle >= 300.0 && fromMiddle <= _nearestA)
+            {
+                _nearestA = fromMiddle;
+                _dish.Dish.SetLogicValue(LogicType.Orientation, CometFireControl.Orientation(FireControl.BearingOf(-now.Value.X, -now.Value.Z)));
+                if (!low && Time.realtimeSinceStartup - _stageReal < 240f)
+                {
+                    return;
+                }
+            }
+            else if (!judged && !low)
             {
                 return;
             }
             _dish.Dish.SetLogicValue(LogicType.Throttle, 0.0);
             Bus.Info(string.Format(Bus.C, "end A | comet {0} at Progress {1:R}, the landing it gives {2:0.#} m from the world's middle | client judged {3} | comet at height {4:0.#}",
                 _cometA, burn.Progress, fromMiddle, Bus.Has("client.burn-done"), CometSkyRules.Shipped.BearingOf(seen).Height));
+            _nearestA = double.PositiveInfinity;
             Next("fired");
         }
 
@@ -1037,9 +1068,11 @@ namespace TerraformingReloaded.Stage8
 
         private void AimD()
         {
-            if (CometSkyBodies.For(_cometD) == null || CometLand.Busy())
+            CometSkyBodies.Shown shown = CometSkyBodies.For(_cometD);
+            double height = shown?.Body == null ? double.NaN : CometSkyRules.Shipped.BearingOf(new SkyVector(shown.Body.WorldVector.x, shown.Body.WorldVector.y, shown.Body.WorldVector.z)).Height;
+            if (shown == null || CometLand.Busy() || !(height > 2.0))
             {
-                Overdue("comet D in the sky, with nothing else coming down", 600.0);
+                Overdue("comet D up in the sky, with nothing else coming down", 600.0);
                 return;
             }
             RunCommand("comet", "down", _cometD.ToString(Bus.C));
