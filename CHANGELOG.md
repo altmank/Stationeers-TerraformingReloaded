@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.22.6 (prototype)
+
+- **A comet's fireball looks like fire.** In 0.22 it was a smooth orange disc ringed with smaller orange discs,
+  and read as a cluster of balls. It is now a churning mass of flame whose edge breaks into tongues and wisps,
+  white-hot at its heart while it grows, cooling through yellow and orange to a dull red and then smoke as it
+  rises into the column. It still reaches exactly as far as its heat burns, no farther and no less far. The
+  glow inside the rising column and under the mushroom cap is drawn as fire too, and the rocks it throws fly as
+  glowing streaks rather than dots. The fire takes more drawing than the old disc while it burns, for the first
+  minute or so after a large impact.
+- **`terraform comet rocket` lists a rocket that has never been given a task as idle.** It said "running
+  Invalid".
+
 ## 0.22.5 (prototype)
 
 - **Comets are now experimental and off by default.** Every world, new or saved, has no comets until you
