@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.23.1
+
+- **The sky stays as it is while a comet comes down.** From the moment a comet appeared until its cloud
+  cleared, the sky was tinted as if it were tens of kilometres deep, and the planets, moons and star in it
+  faded away; on Vulcan the black hole stopped showing. A preview (`terraform comet ... preview`) did the same.
+  The sky and everything in it now look as they do without a comet for the whole show, and the comet, its
+  fireball and its cloud are drawn as before.
+- **Flying high during a comet's show no longer leaves the sky wrong afterwards.** If the show ended while you
+  were high above the ground, the game kept the show's longer view distance once you came back down, and the
+  sky stayed tinted until the world was loaded again.
+- A show that cannot be drawn on your machine gives the view distance back at once, instead of when the
+  comet's event ends.
+
 ## 0.23.0 (prototype)
 
 **Bringing a comet down has changed: aiming with a rocket's payload bay and the Deorbit action are gone.** A comet

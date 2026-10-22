@@ -2,7 +2,7 @@
 <ModMetadata xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <Name>Terraforming Reloaded</Name>
   <Author>XCeled</Author>
-  <Version>0.23.0</Version>
+  <Version>0.23.1</Version>
   <Description>[h1]Terraform the planet[/h1]
 In the base game the planet's air never runs out: gas you vent outside vanishes, and gas your base pulls in comes from nowhere. With this mod the planet holds a fixed amount of air. Add or remove enough of the right gases and the outside pressure, temperature, sky and weather change, and stay changed in your save.
 
@@ -84,7 +84,10 @@ Inspired by Elmotrix's Terraforming Mod. This is a new mod written for the curre
 Developed with the use of generative AI, and tokens aren't free. Buy me a coffee:
 [url=https://ko-fi.com/xceled]ko-fi.com/xceled[/url]
   </Description>
-  <ChangeLog>v0.23.0
+  <ChangeLog>v0.23.1
+- The planets, moons and star in the sky stay as they are while a comet falls and its cloud stands, previews included. Before, the sky was tinted as if it were tens of kilometres deep and the bodies in it faded away, most plainly Vulcan's black hole.
+- Flying high above the ground while a comet's show ends no longer leaves the sky wrong after you come back down.
+v0.23.0
 - Comets (experimental, off by default) are now brought down from the ground. Aiming with a rocket's payload bay and the Deorbit action are gone; a comet waiting in orbit stays there and comes down the new way.
 - A Medium or Large Satellite Dish pointed at a comet holds a radio link with it. A chip writes Throttle and Orientation to the dish to fire the comet's engines; they burn only while the link holds. The dish reads out the comet's Fuel, Mass, Thrust and how far the burn has gone (Progress).
 - Lose the link mid-burn and the engines stop where they are. A burn too short to bring it down leaves it in orbit with that fuel gone. The Map motherboard shows where it would come down as the burn goes on.

@@ -529,8 +529,21 @@ root of the gravity, so on the Moon they fly 1.5 times as long as on Mars.
   show's bounds: out to the largest of 1.6 times the cap's half-width, 1.2 times the dust's reach and 1.05
   times the rocks', up to the cloud's top plus 0.6 times the cap's half-width, plus the drawn drop at the
   impact and the eye's height above it. During the approach it also covers 1.3 times the distance to the
-  comet's start. Restored when the show ends, as before. `CometYield.Check` holds it past the farthest
+  comet's start. Restored when the show ends or cannot be drawn. `CometYield.Check` holds it past the farthest
   corner for every size from the safe distance, from 5,100 m and from 20 km, with and without the drop there.
+- **The sky behind it stays the game's.** The planets, moons and star are drawn by the game's background
+  camera into the pixels the main camera leaves empty, and the main camera's deferred scattering pass
+  (`AtmosphericScatteringDeferred`) puts every empty pixel at the far clip: its frustum corners scale with
+  `farClipPlane`, and its shader's skip for the sky never fires. So the raised far clip scattered the sky as
+  tens of kilometres deep and faded the bodies out. Decision (0.23.1): the far clip is still raised, and for
+  the show's length that one pass reads a copy of the depth in which everything past the ground far clip
+  stands at it (`CometSkyDepth`); the sky reads as unmodded, the ground nearer than that as it is, and the
+  show, drawn after the pass, is untouched. Rejected: not raising it (a flat plane cuts the cloud at 2,500 m);
+  a second camera for the far show under the main one (the pass then veils it as it veils the sky bodies,
+  with a seam where the two cameras meet); turning the scattering off while it is raised, as the game's
+  orbital view does (the whole world's look jumps at first sight). The orbital view keeps the far clip it
+  finds when the player climbs past 1,000 m and puts it back on the way down, so a show that ends while it
+  is active hands it the ground far clip instead of the raised one.
 - The drawn frame still applies: the cap and the fireball are drawn in frames of their own (`Cap`, `Ball`)
   that climb with the cloud inside `TR Comet/Drawn/Impact`, so they move with the drawn ground as everything
   else there does.

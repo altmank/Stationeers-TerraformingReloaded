@@ -64,6 +64,9 @@ namespace TerraformingReloaded.Comets
         private Camera _camera;
         private float _originalFar;
         private DepthTextureMode _originalDepth;
+
+        /// <summary>The sky's scattering held at <see cref="_originalFar"/> while the far clip is raised (<see cref="CometSkyDepth"/>).</summary>
+        private CometSkyDepth _skyDepth;
         private float _t;
         private float _joinedAt;
         private float _lastTarget = float.NaN;
@@ -243,9 +246,10 @@ namespace TerraformingReloaded.Comets
         {
             CometEvent comet = _event;
             Vector3 eye = _camera.transform.position;
-            _originalFar = _camera.farClipPlane;
+            _originalFar = CometSkyDepth.GroundFar(_camera);
             _originalDepth = _camera.depthTextureMode;
             _camera.depthTextureMode |= DepthTextureMode.Depth;
+            _skyDepth = CometSkyDepth.Hold(_camera, _originalFar);
 
             // Made now, the cloud's sheet on a worker thread, rather than when first heard or seen, so nothing hitches the frame it first plays in.
             _ = CometArt.Roar;
@@ -913,6 +917,7 @@ namespace TerraformingReloaded.Comets
         {
             _render = false;
             _sound?.Stop();
+            RestoreCamera();
             foreach (Transform child in transform)
             {
                 Destroy(child.gameObject);
@@ -1531,11 +1536,7 @@ namespace TerraformingReloaded.Comets
         private void OnDestroy()
         {
             _sound?.Stop();
-            if (_camera != null && _originalFar > 0f)
-            {
-                _camera.farClipPlane = _originalFar;
-                _camera.depthTextureMode = _originalDepth;
-            }
+            RestoreCamera();
             if (Running == this)
             {
                 Running = null;
@@ -1545,6 +1546,20 @@ namespace TerraformingReloaded.Comets
                 Log.Info(string.Format(CultureInfo.InvariantCulture, "[TR comet] frame time, ms mean / worst: approach {0}, first 10 s after impact {1}, after {2}; particle cap {3}",
                     _approachFrames, _impactFrames, _afterFrames, MaxParticles));
             }
+        }
+
+        /// <summary>The camera as the show found it, once, whichever way the show ends.</summary>
+        private void RestoreCamera()
+        {
+            _skyDepth?.Release();
+            _skyDepth = null;
+            if (_camera != null && _originalFar > 0f)
+            {
+                _camera.farClipPlane = _originalFar;
+                _camera.depthTextureMode = _originalDepth;
+                CometSkyDepth.ForgetRaisedFar(_originalFar);
+            }
+            _originalFar = 0f;
         }
 
         // ---------------------------------------------------------------- building blocks
