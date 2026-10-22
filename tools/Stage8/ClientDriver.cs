@@ -571,7 +571,7 @@ namespace TerraformingReloaded.Stage8
             {
                 case "sync": JudgeSync(); break;
                 case "flying": WaitSky(); break;
-                case "icons": JudgeIcons(); break;
+                case "icons": JudgeBurn(); break;
                 case "fall": WatchFall(); break;
                 case "console": Console_(); break;
                 case "console wait": ConsoleWait(); break;
@@ -848,41 +848,38 @@ namespace TerraformingReloaded.Stage8
             Next("icons");
         }
 
-        /// <summary>The bay's aim at the server's clock, worked out here, and the Map motherboard's two icons drawn where this game's aim puts them.</summary>
-        private void JudgeIcons()
+        /// <summary>
+        /// The server's burn of comet A at the server's clock, worked out here from this game's own copy of it: what
+        /// it had given and spent, and where it lands if it ends then; and the Map motherboard's icon for it drawn
+        /// where this game's own icon is.
+        /// </summary>
+        private void JudgeBurn()
         {
-            Dictionary<string, string> host = Bus.Read("server.aim");
+            Dictionary<string, string> host = Bus.Read("server.burn");
             Dictionary<string, string> flying = Bus.Read("server.flying");
             if (host == null || flying == null)
             {
-                Overdue("the server's aim", 600.0);
+                Overdue("the server's burn", 3600.0);
                 return;
             }
-            long bay = Bus.L(host, "bay");
-            CometAim.Aim? found = CometAim.ForBay(bay);
-            if (found == null || !found.Value.Tracked || found.Value.TargetX != Bus.D(host, "targetx"))
-            {
-                TooLong("this game's copy of the bay's target", 60.0);
-                return;
-            }
-            CometAim.Aim aim = found.Value;
+            int comet = (int)Bus.L(host, "comet");
+            long dish = Bus.L(host, "dish");
             double t = Bus.D(host, "t");
-            if (!ModState.AimAt(aim, t, out GroundPoint sky, out Descent descent, out string why))
+            BurnState? state = CometFireControl.StateAt(comet, t);
+            FireImpact? impact = CometFireControl.ImpactIfEndedAt(comet, t);
+            CometFireControl.View icon = CometFireControl.Views.FirstOrDefault(v => v.CometId == comet && v.DishId == dish);
+            if (state == null || impact == null || icon.CometId != comet)
             {
-                if (TooLong("this game's aim at the server's clock", 30.0))
-                {
-                    Bus.Info(why);
-                }
+                TooLong("this game's copy of the server's burn and its icon", 60.0);
                 return;
             }
-            double skyOff = Math.Max(Math.Abs(sky.X - Bus.D(host, "skyx")), Math.Abs(sky.Z - Bus.D(host, "skyz")));
-            double landOff = Math.Max(Math.Abs(descent.Land.X - Bus.D(host, "landx")), Math.Abs(descent.Land.Z - Bus.D(host, "landz")));
-            bool atClock = skyOff <= 1e-6 && landOff <= 1e-6 && ModState.Near(descent.Reach, Bus.D(host, "reach"), 1e-9);
-            // This game's live aim, from the direction it used in its own frame.
-            CometView comet = ModState.ViewsAt(aim.Clock).FirstOrDefault(v => v.Id == aim.CometId);
-            ModState.Descend(aim, aim.Direction, comet, out GroundPoint liveSky, out Descent live, out _);
-            bool selfConsistent = Math.Abs(live.Land.X - aim.LandX) <= 1e-6 && Math.Abs(live.Land.Z - aim.LandZ) <= 1e-6;
-            // The Map motherboard, drawn here: the panel's own trackables with the comet's two icons among them.
+            double given = Math.Max(Math.Abs(state.Value.Backward - Bus.D(host, "backward")), Math.Abs(state.Value.Right - Bus.D(host, "right")));
+            double landOff = Math.Max(Math.Abs(impact.Value.Ground.X - Bus.D(host, "x")), Math.Abs(impact.Value.Ground.Z - Bus.D(host, "z")));
+            bool atClock = given <= 1e-9 * Math.Max(1.0, Math.Abs(Bus.D(host, "backward"))) && ModState.Near(state.Value.Spent, Bus.D(host, "spent"), 1e-9) && landOff <= 1e-6;
+            // This game's icon is the rule's for a burn ending at the icon's own clock.
+            FireImpact? atIcon = CometFireControl.ImpactIfEndedAt(comet, icon.Clock);
+            bool selfConsistent = icon.Kind == CometFireControl.ViewKind.IfEndedNow && atIcon != null && Math.Abs(atIcon.Value.Ground.X - icon.X) <= 1e-6 && Math.Abs(atIcon.Value.Ground.Z - icon.Z) <= 1e-6;
+            // The Map motherboard, drawn here: the panel's own trackables with the comet's icon among them.
             MapMotherboard board = Referencable.Find<MapMotherboard>(Bus.L(flying, "mapboard"));
             MapMotherboardPanel panel = board == null ? null : AccessTools.Field(typeof(MapMotherboard), "_panel")?.GetValue(board) as MapMotherboardPanel;
             string drawn = "no Map motherboard on this game";
@@ -895,17 +892,16 @@ namespace TerraformingReloaded.Stage8
                 }
                 panel.UpdateTrackables();
                 List<MapMotherboardPanelTrackableIconData> data = AccessTools.Field(typeof(MapMotherboardPanel), "_trackableData")?.GetValue(panel) as List<MapMotherboardPanelTrackableIconData>;
-                CometAim.Icon[] mine = CometAim.Icons();
-                icons = data != null && mine.Length == 2 && mine.All(i => data.Any(d => d.Id == i.Id && d.WorldPosition.x == (float)i.X && d.WorldPosition.z == (float)i.Z));
-                drawn = string.Format(Bus.C, "the panel draws {0} trackables; the comet's icons {1}", data?.Count ?? -1,
-                    string.Join(", ", mine.Select(i => string.Format(Bus.C, "{0} {1} at ({2:0.###}, {3:0.###}) {4}", i.IsTarget ? "target" : "landing", i.Id, i.X, i.Z,
-                        data != null && data.Any(d => d.Id == i.Id && d.WorldPosition.x == (float)i.X && d.WorldPosition.z == (float)i.Z) ? "drawn" : "NOT drawn"))));
+                CometFireControl.View mine = CometFireControl.Views.FirstOrDefault(v => v.CometId == comet && v.DishId == dish);
+                long id = ModState.IconId(dish);
+                icons = data != null && mine.CometId == comet && data.Any(d => d.Id == id && d.WorldPosition.x == (float)mine.X && d.WorldPosition.z == (float)mine.Z);
+                drawn = string.Format(Bus.C, "the panel draws {0} trackables; the comet's icon {1} at ({2:0.###}, {3:0.###}) {4}", data?.Count ?? -1, id, mine.X, mine.Z, icons ? "drawn" : "NOT drawn");
             }
-            Bus.Judge("client map motherboard icons", atClock && selfConsistent && icons, string.Format(Bus.C,
-                "bay {0} aiming comet {1} at ({2:R}, {3:R}) | at the server's clock {4:R}: sky point ({5:R}, {6:R}), lands ({7:R}, {8:R}), reach {9:R}; {10:E2} m and {11:E2} m from the server's | this game's live aim lands ({12:R}, {13:R}), the rule from its own direction {14} | {15}",
-                bay, aim.CometId, aim.TargetX, aim.TargetZ, t, sky.X, sky.Z, descent.Land.X, descent.Land.Z, descent.Reach, skyOff, landOff, aim.LandX, aim.LandZ,
+            Bus.Judge("client burn and map motherboard icon", atClock && selfConsistent && icons, string.Format(Bus.C,
+                "dish {0}'s burn of comet {1} at the server's clock {2:R}: backward {3:R} right {4:R} m/s, {5:R} mol spent, {6:E2} m/s from the server's; lands ({7:R}, {8:R}) if it ends then, {9:E2} m from the server's | this game's icon {10} at ({11:R}, {12:R}), the rule's for its own clock {13} | {14}",
+                dish, comet, t, state.Value.Backward, state.Value.Right, state.Value.Spent, given, impact.Value.Ground.X, impact.Value.Ground.Z, landOff, icon.Kind, icon.X, icon.Z,
                 selfConsistent ? "agrees" : "DIFFERS", drawn));
-            Bus.Write("client.icons-done", new Dictionary<string, string> { { "clock", Bus.R(Clock) } });
+            Bus.Write("client.burn-done", new Dictionary<string, string> { { "clock", Bus.R(Clock) } });
             Next("fall");
         }
 

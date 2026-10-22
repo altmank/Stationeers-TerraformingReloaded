@@ -454,43 +454,36 @@ namespace TerraformingReloaded.Stage8
         public static double PremixKgPerMole() => CelestialRules.PremixKgPerMole(Mole.MolarMass(Chemistry.GasType.Methane), Mole.MolarMass(Chemistry.GasType.Oxygen));
 
         /// <summary>
-        /// Where a bay's comet lands if brought down at clock <paramref name="clock"/>: the sky rule's direction
-        /// then, the pad nearest the bay's target, the disc, and the descent, from this machine's own copies.
+        /// Where the rule brings a comet down for the burn a landing records, on the ground as the impact stands
+        /// (the nearest edge column outside the voxel world): the burn's end on the sky's clock, what it gave, the
+        /// pad and the disc, the orbit this world gives the comet, and the fall. Null when it does not come down.
         /// </summary>
-        public static bool AimAt(CometAim.Aim aim, double clock, out GroundPoint sky, out Descent descent, out string why)
+        public static GroundPoint? RuleLanding(LandingView landing)
         {
-            sky = default;
-            descent = default;
-            if (!DirectionAt(aim.CometId, clock, out SkyVector direction, out why))
+            SkyFrame? frame = CometSkyBodies.Frame();
+            if (frame == null)
             {
-                return false;
+                return null;
             }
-            CometView comet = ViewsAt(clock).FirstOrDefault(v => v.Id == aim.CometId);
-            if (comet.Id != aim.CometId)
+            CelestialTuning tuning = Effective.Celestial;
+            SkyOrbit orbit = CometSkyBodies.OrbitOf(frame.Value, landing.CometId);
+            FireImpact? found = FireControl.Shipped.Impact(CometSkyRules.Shipped, frame.Value, orbit, landing.EndSimulationTime, landing.FallSeconds, landing.Backward, landing.Right,
+                tuning.OrbitSpeed, tuning.DeorbitDeltaV, landing.PadX, landing.PadZ, landing.Radius);
+            if (found == null)
             {
-                why = "comet " + aim.CometId + " is not on this machine's list";
-                return false;
+                return null;
             }
-            return Descend(aim, direction, comet, out sky, out descent, out why);
+            GroundPoint point = found.Value.Ground;
+            if (TerrainSystem.VoxelTerrain.Octree == null)
+            {
+                return point;
+            }
+            CometGround.Column column = CometGround.Shipped.ColumnFor(point.X, point.Z, TerrainSystem.VoxelConstants.Offset);
+            return new GroundPoint(column.X, column.Z);
         }
 
-        /// <summary>The descent for a bay's aim from a given direction of its comet.</summary>
-        public static bool Descend(CometAim.Aim aim, SkyVector direction, CometView comet, out GroundPoint sky, out Descent descent, out string why)
-        {
-            sky = default;
-            descent = default;
-            SpaceMapNode entry = SpaceMap.Current?.EntryNode;
-            List<Vector3> pads = entry == null ? new List<Vector3>() : CometAim.Pads(entry);
-            CelestialTuning tuning = Effective.Celestial;
-            double radius = CometAim.DiscRadius(tuning);
-            CometAim.NearestPad(pads, aim.Tracked ? aim.TargetX : 0.0, aim.Tracked ? aim.TargetZ : 0.0, out double padX, out double padZ);
-            sky = CelestialRules.Shipped.SkyPoint(padX, padZ, direction.X, direction.Y, direction.Z, radius);
-            GroundPoint? target = aim.Tracked ? new GroundPoint(aim.TargetX, aim.TargetZ) : (GroundPoint?)null;
-            descent = CelestialRules.Shipped.Descend(sky, target, padX, padZ, radius, comet.CometKg, comet.Engines, comet.FuelLeft, tuning.CorrectionMetresPerDeltaV,
-                tuning.EntryWindowSeconds, PremixKgPerMole());
-            why = null;
-            return true;
-        }
+        /// <summary>The Map motherboard's id for a dish's comet icon: below every thing's, one for each dish (CometSkyIcons).</summary>
+        public static long IconId(long dishId) => -(1L << 42) - Math.Abs(dishId);
 
         /// <summary>Distance from the impact at which the wave peaks at <paramref name="kpa"/>, by the mod's own wave rule.</summary>
         public static double AtPeak(double moles, double kpa)
@@ -506,6 +499,75 @@ namespace TerraformingReloaded.Stage8
     /// digest of every state it reads and applies. The digest covers every gas field of the tank, the clouds and
     /// the ice caps and both stored heats, the same fields the mod sends, by their exact bits.
     /// </summary>
+    /// <summary>
+    /// A Large Satellite Dish for the server's burn (docs/COMET-ROCKETS.md, "Ground fire control"): spawned from the
+    /// game's prefab, held on and powered by the driver in place of a cable and a battery, and pointed by setting
+    /// its own angles as a load sets them, since it turns too slowly to follow a comet. Its angles are calibrated
+    /// against its own boresight, as tools/LiveCheck's LiveDish does.
+    /// </summary>
+    internal sealed class DishRig
+    {
+        public readonly Assets.Scripts.Objects.Electrical.SatelliteDish Dish;
+        private double _bearingAtZero;
+        private double _turn = 1.0;
+
+        public DishRig(Assets.Scripts.Objects.Electrical.SatelliteDish dish)
+        {
+            Dish = dish;
+        }
+
+        public long Id => Dish.ReferenceId;
+
+        public SkyVector Forward => new SkyVector(Dish.DishForward.x, Dish.DishForward.y, Dish.DishForward.z);
+
+        public void Hold()
+        {
+            if (!Dish.OnOff)
+            {
+                OnServer.Interact(Dish.InteractOnOff, 1);
+            }
+            if (!Dish.Powered)
+            {
+                OnServer.Interact(Dish.InteractPowered, 1);
+            }
+        }
+
+        public void Set(double horizontalDegrees, double verticalDegrees)
+        {
+            double h = ((horizontalDegrees % 360.0) + 360.0) % 360.0 / 360.0;
+            double v = Math.Max(0.0, Math.Min(90.0, verticalDegrees)) / 90.0;
+            Dish.RotatableBehaviour.TargetHorizontal = h;
+            Dish.RotatableBehaviour.TargetVertical = v;
+            Dish.Horizontal = h;
+            Dish.Vertical = v;
+        }
+
+        /// <summary>Null when the dish's angles turn its boresight as a dish's should, else why not.</summary>
+        public string Calibrate(out string line)
+        {
+            Set(0.0, 0.0);
+            SkyVector up = Forward;
+            Set(0.0, 90.0);
+            Bearing b0 = CometSkyRules.Shipped.BearingOf(Forward);
+            Set(90.0, 90.0);
+            Bearing b1 = CometSkyRules.Shipped.BearingOf(Forward);
+            double step = ((b1.Azimuth - b0.Azimuth) % 360.0 + 540.0) % 360.0 - 180.0;
+            _bearingAtZero = b0.Azimuth;
+            _turn = step >= 0.0 ? 1.0 : -1.0;
+            line = string.Format(Bus.C, "dish {0}: Vertical 0 {1:0.###} deg from straight up; Vertical 90 bears {2:0.###} at Horizontal 0, {3:0.###} at 90", Id,
+                SkyVector.AngleDegrees(up, SkyVector.Up), b0.Azimuth, b1.Azimuth);
+            return SkyVector.AngleDegrees(up, SkyVector.Up) > 1.0 || Math.Abs(b0.Height) > 1.0 || Math.Abs(Math.Abs(step) - 90.0) > 1.0 ? "the dish's angles do not turn it as a dish's should: " + line : null;
+        }
+
+        /// <summary>Pointed at a direction; the angle its own boresight then makes with it.</summary>
+        public double Point(SkyVector direction)
+        {
+            Bearing bearing = CometSkyRules.Shipped.BearingOf(direction);
+            Set((bearing.Azimuth - _bearingAtZero) * _turn, 90.0 - bearing.Height);
+            return SkyVector.AngleDegrees(Forward, direction);
+        }
+    }
+
     internal static class SyncDigest
     {
         [ThreadStatic]

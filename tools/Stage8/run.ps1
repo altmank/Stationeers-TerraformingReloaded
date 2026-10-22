@@ -476,11 +476,11 @@ function Judge-Logs {
 }
 
 $expected = @(
-    'server up', 'server no falling rocks', 'server sees the client', 'server set up', 'server sky body', 'server burn A', 'server suit damage A',
+    'server up', 'server no falling rocks', 'server sees the client', 'server set up', 'server sky body', 'server link A', 'server burn A', 'server suit damage A',
     'server saw the push A', 'server zone pass A', 'server console via serverrun', 'server console site', 'server console no suit damage', 'server saw the push B',
     'server fall saved', 'server fall back after load', 'server landed at the saved clock',
     'client joined', 'client planet sync', 'client host settings', 'client shared clock', 'client comet list', 'client rocket map icon', 'client sky body',
-    'client map motherboard icons', 'client fall A', 'client impact event A', 'client pushed A', 'client suit damage A', 'client structures', 'client sky dim',
+    'client burn and map motherboard icon', 'client fall A', 'client impact event A', 'client pushed A', 'client suit damage A', 'client structures', 'client sky dim',
     'client console event', 'client console straight ahead', 'client pushed B', 'client joined late', 'client late join', 'client joined again',
     'client fall after rejoin', 'client impact after rejoin', 'client stood A', 'client stood B',
     'server mods and paths make', 'server mods and paths load', 'client mods and paths first', 'client mods and paths late', 'client mods and paths rejoin',
