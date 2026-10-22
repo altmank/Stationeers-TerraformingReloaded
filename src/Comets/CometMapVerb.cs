@@ -268,10 +268,13 @@ namespace TerraformingReloaded.Comets
                         BurnView burn = Array.Find(burns, b => b.CometId == comet.Id);
                         if (burn.CometId == comet.Id)
                         {
-                            text.Append(burn.OnClock
-                                ? string.Format(c, "; burning on dish {0}'s order at {1:0} % throttle, {2:0.#} degrees: {3:0.#} m/s backward, {4:0.#} to the right after {5:N1} s, Progress {6:0.###}",
-                                    burn.DishId, burn.Throttle * 100.0, burn.Orientation, burn.Now.Backward, burn.Now.Right, burn.Now.Seconds, burn.Progress)
-                                : string.Format(c, "; a burn loaded or stopped {0:N1} s into its segment, waiting to go on", burn.MarkSeconds));
+                            text.Append(!burn.OnClock
+                                ? string.Format(c, "; a burn loaded or stopped {0:N1} s into its stretch, waiting to go on", burn.MarkSeconds)
+                                : burn.Now.Committed
+                                    ? string.Format(c, "; burning on dish {0}'s order at {1:0} % throttle on a bearing of {2:0.#} after {3:N1} s: coming down, starting at ({4:N0}, {5:N0}), thrown {6:0.#} m/s so far",
+                                        burn.DishId, burn.Throttle * 100.0, burn.Orientation, burn.Now.Seconds, burn.Now.CommitX, burn.Now.CommitZ, burn.Now.Thrown)
+                                    : string.Format(c, "; burning on dish {0}'s order at {1:0} % throttle on a bearing of {2:0.#} after {3:N1} s: {4:0.#} m/s against its path, {5:0.#} to the right of it, Progress {6:0.###}",
+                                        burn.DishId, burn.Throttle * 100.0, burn.Orientation, burn.Now.Seconds, burn.Now.Backward, burn.Now.Right, burn.Progress));
                         }
                         break;
                     default:

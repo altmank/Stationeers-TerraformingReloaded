@@ -17,8 +17,8 @@ namespace TerraformingReloaded.Comets
     {
         public const string Usage = "terraform comet <mol> <gas>[:<share>] [<gas>[:<share>] ...] [turn=<deg>] [range=<m>] [K=<kelvin>] [preview] | terraform comet stop | terraform comet make/send/list (debug: comets on the space map). "
             + "<mol> is everything the comet brings, for the whole planet; each gas takes its share of it (equal shares if none are given). "
-            + "It comes down where you are looking, turn=<deg> to the right of it (negative for left), range=<m> away; never nearer to any structure or player than is safe for its size, which is also where it lands if range is left out. "
-            + "K=<kelvin> is the temperature its gas arrives at; left out, the planet's own. preview shows it and changes nothing. Host only. "
+            + "It comes down where you are looking, turn=<deg> to the right of it (negative for left), range=<m> away; never nearer to any structure or player than is safe for its size, which is also where it lands if range is left out, and no further than its fireball can be seen from where you stand. "
+            + "K=<kelvin> is the temperature its gas arrives at; left out, the planet's own. preview shows it and changes nothing, so it lands at range= as asked. Host only. "
             + "Example: terraform comet 1e6 CarbonDioxide:60 Water:25 NitrousOxide:15";
 
         private const double MaxMoles = 1e12;
