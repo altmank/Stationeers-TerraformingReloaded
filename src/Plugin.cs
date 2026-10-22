@@ -98,7 +98,7 @@ namespace TerraformingReloaded
             string comets = Comets.CometRules.Verdict ?? Comets.CometGround.Verdict;
             if (comets == null)
             {
-                Logger.LogInfo("Comet rules checked: the safe distance, the wave, the push, the sound, the sky, the show drawn from its yield, the zones near the impact, whose view a console comet is aimed from, the ground under an impact and its drop on curved worlds.");
+                Logger.LogInfo("Comet rules checked: the safe distance, how far a fireball is seen and where a console comet comes down, the wave, the push, the sound, the sky, the show drawn from its yield, the zones near the impact, whose view a console comet is aimed from, the ground under an impact and its drop on curved worlds.");
             }
             else
             {
@@ -107,7 +107,7 @@ namespace TerraformingReloaded
             string celestial = Comets.CelestialRules.Verdict;
             if (celestial == null)
             {
-                Logger.LogInfo("Celestial terraforming rules checked: flight by the rocket rule, a comet's place along its route over time, the size multiplier against the planet's size, what Cut makes, the sky rule, fire control's link and burn, the orbit, the impact zones, the losses, and the defaults' derivations.");
+                Logger.LogInfo("Celestial terraforming rules checked: flight by the rocket rule, a comet's place along its route over time, the size multiplier against the planet's size, what Cut makes, the orbit, the impact zones, the losses, and the defaults' derivations, the landing area's reach among them.");
             }
             else
             {

@@ -12,10 +12,11 @@ namespace TerraformingReloaded.Comets
 {
     /// <summary>
     /// Where a comet comes down and the way it comes in (docs/COMET.md section 2). It starts from
-    /// where whoever called it is looking (<see cref="CometViewpoint"/>), turned and at the range asked for, and must be at least the safe
-    /// distance from every structure and every player in the world. A point too close moves outward
+    /// where whoever called it is looking (<see cref="CometViewpoint"/>), turned and at the range asked for, held to
+    /// the safe distance and to where its fireball is seen (<see cref="CometRules.RangeFor"/>), and must be at least
+    /// the safe distance from every structure and every player in the world. A point too close moves outward
     /// along the same bearing, then tries other bearings; the approach path is held to the same
-    /// distance, so the comet never passes low over a base.
+    /// distance, so the comet never passes low over a base. A preview with a range lands where it is asked.
     /// </summary>
     internal sealed class CometSite
     {
@@ -67,12 +68,18 @@ namespace TerraformingReloaded.Comets
             CultureInfo c = CultureInfo.InvariantCulture;
             Look(out Vector3 eye, out Vector3 forward, out string from);
             float safe = (float)rules.SafeDistance(plan.Moles, Effective.Celestial);
-            List<Obstacle> obstacles = Obstacles(out int structures, out int humans);
-            float asked = plan.Range ?? safe;
-            float first = Mathf.Max(asked, safe);
+            double curvature = WorldSetting.Current?.Data?.TerrainSettings?.Curvature?.Value ?? 0f;
+            double seen = rules.FireballSeenMetres(plan.Moles, Effective.Celestial, curvature);
+            CometRules.ConsoleRange held = rules.RangeFor(plan.Range, plan.Preview, safe, seen);
+            float first = (float)held.Metres;
             System.Random random = new System.Random(seed);
             float side = random.NextDouble() < 0.5 ? -1f : 1f;
             float pathLength = PathLength(plan.Scale);
+            if (!held.Search)
+            {
+                return AsAsked(plan, eye, forward, first, side, pathLength, safe, seen, from);
+            }
+            List<Obstacle> obstacles = Obstacles(out int structures, out int humans);
 
             for (int k = 0; k <= (int)(180f / BearingStep) * 2; k++)
             {
@@ -110,25 +117,64 @@ namespace TerraformingReloaded.Comets
                             Bearing = bearing,
                             SafeDistance = safe,
                         };
+                        List<string> said = new List<string>();
+                        if (held.Note == CometRules.RangeNote.InsideSafe)
+                        {
+                            said.Add(string.Format(c, "range={0:N0} is closer than a comet this size may land to anyone, {1:N0} m, so it comes down at {1:N0} m.", plan.Range.Value, safe));
+                        }
+                        else if (held.Note == CometRules.RangeNote.PastSight)
+                        {
+                            said.Add(string.Format(c, "range={0:N0} is past where its fireball shows above the horizon from here, {1:N0} m, so it comes down at {1:N0} m.", plan.Range.Value, seen));
+                        }
                         if (offset != 0f)
                         {
-                            site.Moved = string.Format(c, "It could not land where you asked and stay {0:N0} m from every structure and player, so it comes down {1:0}° further {2}.",
-                                safe, Mathf.Abs(offset), offset < 0f ? "left" : "right");
+                            said.Add(string.Format(c, "It could not land where you asked and stay {0:N0} m from every structure and player, so it comes down {1:0}° further {2}.",
+                                safe, Mathf.Abs(offset), offset < 0f ? "left" : "right"));
                         }
-                        else if (range > asked + 0.5f)
+                        else if (range > first + 0.5f)
                         {
-                            site.Moved = plan.Range.HasValue && asked < safe
-                                ? string.Format(c, "range={0:N0} is closer than a comet this size may land to anyone, {1:N0} m, so it comes down at {2:N0} m.", asked, safe, range)
-                                : string.Format(c, "It moved out to {0:N0} m to stay {1:N0} m from every structure and player.", range, safe);
+                            said.Add(string.Format(c, "It moved out to {0:N0} m to stay {1:N0} m from every structure and player.", range, safe));
                         }
-                        site.Log = string.Format(c, "Site: looking from {0} ({1}), bearing {2:0}° (asked {3:0}°), range {4:N0} m (asked {5}), safe distance {6:N0} m, judged against {7} structures in {8} squares and {9} players, comes in from the {10}, impact {11}.",
-                            eye, from, bearing, plan.TurnDegrees, range, plan.Range.HasValue ? plan.Range.Value.ToString("N0", c) + " m" : "none", safe, structures, obstacles.Count - humans, humans, tried < 0f ? "left" : "right", ground);
+                        if (range > seen + 0.5)
+                        {
+                            said.Add(string.Format(c, "Its fireball is below the horizon from here, past {0:N0} m: only its cloud will show.", seen));
+                        }
+                        site.Moved = said.Count > 0 ? string.Join(" ", said) : null;
+                        site.Log = string.Format(c, "Site: looking from {0} ({1}), bearing {2:0}° (asked {3:0}°), range {4:N0} m (asked {5}, started at {6:N0}, {7}), safe distance {8:N0} m, fireball seen to {9:N0} m, judged against {10} structures in {11} squares and {12} players, comes in from the {13}, impact {14}.",
+                            eye, from, bearing, plan.TurnDegrees, range, plan.Range.HasValue ? plan.Range.Value.ToString("N0", c) + " m" : "none", first, held.Note, safe, seen, structures,
+                            obstacles.Count - humans, humans, tried < 0f ? "left" : "right", ground);
                         return site;
                     }
                 }
             }
             refused = string.Format(c, "There is nowhere within {0:N0} m of you that a comet this size can land {1:N0} m from every structure and player, so it was not sent.", MaxRange, safe);
             return null;
+        }
+
+        /// <summary>
+        /// A preview with a range: where it is asked, along the bearing asked, with no search, since nothing a preview
+        /// does reaches anything (no zones, no push, no suit damage, no gas).
+        /// </summary>
+        private static CometSite AsAsked(CometPlan plan, Vector3 eye, Vector3 forward, float range, float side, float pathLength, float safe, double seen, string from)
+        {
+            CultureInfo c = CultureInfo.InvariantCulture;
+            Vector3 direction = Quaternion.AngleAxis(plan.TurnDegrees, Vector3.up) * forward;
+            Vector3 impact = CometTerrain.Ground(eye + direction * range, eye.y - 1.7f, out string ground);
+            Vector3 across = Quaternion.AngleAxis(side * SideDegrees, Vector3.up) * -direction;
+            Vector3 travel = (across * Mathf.Cos(DescentDegrees * Mathf.Deg2Rad) - Vector3.up * Mathf.Sin(DescentDegrees * Mathf.Deg2Rad)).normalized;
+            return new CometSite
+            {
+                Eye = eye,
+                Impact = impact,
+                Start = impact - travel * pathLength,
+                Travel = travel,
+                Range = range,
+                Bearing = plan.TurnDegrees,
+                SafeDistance = safe,
+                Moved = range > seen + 0.5 ? string.Format(c, "Its fireball is below the horizon from here, past {0:N0} m: only its cloud will show.", seen) : null,
+                Log = string.Format(c, "Site: a preview where it was asked, looking from {0} ({1}), bearing {2:0}°, range {3:N0} m, no search (a real comet this size lands {4:N0} m from anyone), fireball seen to {5:N0} m, comes in from the {6}, impact {7}.",
+                    eye, from, plan.TurnDegrees, range, safe, seen, side < 0f ? "left" : "right", ground),
+            };
         }
 
         /// <summary>How far back along its way in the comet first shows, for a show of this scale.</summary>

@@ -280,73 +280,10 @@ namespace TerraformingReloaded.Comets
             return after;
         }
 
-        // ---- the sky rule ---------------------------------------------------------------------------------
-
-        /// <summary>The curvature the disc radius setting is stated for: Mars2's and Venus's.</summary>
-        public const double ReferenceCurvature = 0.3;
-
-        /// <summary>
-        /// The disc a comet lands in on a world drawn with this curvature. The terrain shader lowers
-        /// ground by 0.001 x (distance x curvature)^2, so how far a column stays in sight goes as one over
-        /// the curvature, and the disc shrinks with it. A world with no curvature takes the setting.
-        /// </summary>
-        public virtual double DiscRadius(double settingMetres, double curvature)
-        {
-            return curvature > 0.0 ? settingMetres * ReferenceCurvature / curvature : settingMetres;
-        }
+        // ---- the biggest comets ---------------------------------------------------------------------------
 
         /// <summary>The most a site on any shipped map holds: Europa's map's biggest, D8 R3 S7, 24 mol a unit, before the game rounds it.</summary>
         public const double LargestShippedSiteMoles = 3048381.0;
-
-        /// <summary>
-        /// The disc in force on a planet of this size. The setting is stated at Standard size, where half
-        /// the disc is the biggest rocket comet's safe distance; on a bigger planet K makes the biggest
-        /// comet bigger, and the disc grows by twice what that adds to its safe distance (by the world's
-        /// zones, <paramref name="zones"/>), so a landing tracked while the comet is in sight can still
-        /// reach a safe distance. It never shrinks below the setting. Then the curvature, as
-        /// <see cref="DiscRadius"/>.
-        /// </summary>
-        public virtual double DiscRadiusAt(double settingMetres, double curvature, double standardMultiplier, double planetSize, CelestialTuning zones)
-        {
-            CometRules wave = CometRules.Shipped;
-            double inForce = SizeMultiplier(standardMultiplier, planetSize) * LargestShippedSiteMoles;
-            double atStandard = SizeMultiplier(standardMultiplier, StandardPlanetSize) * LargestShippedSiteMoles;
-            double grown = 2.0 * (wave.SafeDistance(inForce, zones) - wave.SafeDistance(atStandard, zones));
-            return DiscRadius(Math.Max(0.0, settingMetres) + Math.Max(0.0, grown), curvature);
-        }
-
-        /// <summary>
-        /// The point under the comet: in the comet's compass direction from the pad, at the disc radius
-        /// times (90 degrees less its height in the sky) over 180. Straight overhead is the pad, the
-        /// horizon half the radius, straight below the edge of the disc. The direction is the one the
-        /// sky shows it in (Celestial.WorldVector), x and z across the ground and y up; it need not be
-        /// of unit length. Straight below has no compass direction and comes down north of the pad.
-        /// </summary>
-        public virtual GroundPoint SkyPoint(double padX, double padZ, double dirX, double dirY, double dirZ, double radius)
-        {
-            double length = Math.Sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
-            if (!(length > 0.0))
-            {
-                return new GroundPoint(padX, padZ);
-            }
-            double height = Math.Asin(Math.Max(-1.0, Math.Min(1.0, dirY / length))) * 180.0 / Math.PI;
-            double distance = radius * (90.0 - height) / 180.0;
-            double flat = Math.Sqrt(dirX * dirX + dirZ * dirZ);
-            double east = flat > 1e-12 * length ? dirX / flat : 0.0;
-            double north = flat > 1e-12 * length ? dirZ / flat : 1.0;
-            return new GroundPoint(padX + east * distance, padZ + north * distance);
-        }
-
-        /// <summary>
-        /// The sky rule from a bearing: azimuth in degrees clockwise from north (+z) through east (+x),
-        /// height in degrees above the horizon, negative below it.
-        /// </summary>
-        public GroundPoint SkyPointAt(double padX, double padZ, double azimuthDegrees, double heightDegrees, double radius)
-        {
-            double azimuth = azimuthDegrees * Math.PI / 180.0;
-            double height = heightDegrees * Math.PI / 180.0;
-            return SkyPoint(padX, padZ, Math.Sin(azimuth) * Math.Cos(height), Math.Sin(height), Math.Cos(azimuth) * Math.Cos(height), radius);
-        }
 
         /// <summary>The moles of each gas of an ice comet that reach the planet: <see cref="Arriving"/> of each.</summary>
         public virtual double[] ArrivingGas(double[] moles, double share)
@@ -616,38 +553,6 @@ namespace TerraformingReloaded.Comets
                 return "a comet's mass is not its moles times each gas's molar mass";
             }
 
-            // ---- the sky rule ----
-            const double R = 5100.0;
-            (double X, double Y, double Z, double ExpectX, double ExpectZ)[] sky =
-            {
-                (0.0, 1.0, 0.0, 0.0, 0.0),                          // straight overhead: the pad
-                (1.0, 0.0, 0.0, R / 2.0, 0.0),                      // on the horizon to the east: half out
-                (0.0, -1.0, 0.0, 0.0, R),                           // straight below: the edge, north
-                (0.0, Math.Sqrt(0.5), Math.Sqrt(0.5), 0.0, R / 4.0),  // halfway up to the north: a quarter out
-                (-Math.Cos(Math.PI / 6.0), -0.5, 0.0, -R * 2.0 / 3.0, 0.0), // 30 degrees below the horizon to the west
-                (0.0, 3.0, 0.0, 0.0, 0.0),                          // a direction that is not of unit length
-            };
-            foreach (var (x, y, z, ex, ez) in sky)
-            {
-                GroundPoint point = rules.SkyPoint(100.0, -200.0, x, y, z, R);
-                if (Math.Abs(point.X - (100.0 + ex)) > 1e-6 || Math.Abs(point.Z - (-200.0 + ez)) > 1e-6)
-                {
-                    return string.Format(c, "a comet in the direction ({0:0.###}, {1:0.###}, {2:0.###}) comes down at ({3:0.#}, {4:0.#}) from a pad at (100, -200), expected ({5:0.#}, {6:0.#})",
-                        x, y, z, point.X, point.Z, 100.0 + ex, -200.0 + ez);
-                }
-            }
-            GroundPoint east = rules.SkyPointAt(0.0, 0.0, 90.0, 0.0, R);
-            GroundPoint south = rules.SkyPointAt(0.0, 0.0, 180.0, 30.0, R);
-            if (Math.Abs(east.X - R / 2.0) > 1e-6 || Math.Abs(east.Z) > 1e-6 || Math.Abs(south.Z + R / 3.0) > 1e-6 || Math.Abs(south.X) > 1e-6)
-            {
-                return "a bearing is not clockwise from north through east";
-            }
-            if (Math.Abs(rules.DiscRadius(5100.0, 0.3) - 5100.0) > 1e-9 || Math.Abs(rules.DiscRadius(5100.0, 0.45) - 3400.0) > 1e-9
-                || Math.Abs(rules.DiscRadius(5100.0, 0.6) - 2550.0) > 1e-9 || rules.DiscRadius(5100.0, 0.0) != 5100.0)
-            {
-                return "the disc does not shrink as the world is drawn more curved";
-            }
-
             // ---- bringing it down ----
             string landing = CheckLanding(rules);
             if (landing != null)
@@ -732,11 +637,6 @@ namespace TerraformingReloaded.Comets
                         size, k * tuning.GasArrivingShare * LargestMarsOrMoonSiteMoles, k, third);
                 }
             }
-            double safe = CometRules.Shipped.SafeDistance(tuning.CometSizeMultiplier * LargestSiteMoles, tuning);
-            if (tuning.DiscRadiusMetres / 2.0 < safe || tuning.DiscRadiusMetres / 2.0 > safe + 100.0)
-            {
-                return string.Format(c, "half the disc, {0} m, is not the biggest rocket comet's safe distance, {1:0} m, rounded up to the next 100 m", tuning.DiscRadiusMetres / 2.0, safe);
-            }
             if (Math.Abs(tuning.OrbitSeconds - OrbitRealSeconds(PhobosPeriodDays, MarsPeriodDays, MarsTimeScale)) > 1.0)
             {
                 return "the orbit is not as long as Phobos's on Mars";
@@ -775,29 +675,15 @@ namespace TerraformingReloaded.Comets
             {
                 return scale;
             }
-            // The disc follows the planet's size where K makes the biggest comet bigger, and keeps its own
-            // derivation there: half the disc is the biggest rocket comet's safe distance, rounded up. Where
-            // K is no bigger than at Standard it stays the setting, so every landing stays as easy to see.
-            foreach (double size in new[] { 0.01, StandardPlanetSize, 0.25, 1.0 })
+            // The landing area reaches the game's world extent, and that is far enough: from a base anywhere on a
+            // shipped map, the biggest rocket comet on a Long planet can be thrown to where its window-breaking wave
+            // spares that base, and still come down inside it.
+            double longest = rules.SizeMultiplier(tuning.CometSizeMultiplier, 0.25) * LargestSiteMoles * tuning.GasArrivingShare;
+            double spares = CometRules.Shipped.RocksReachMetres(longest, tuning);
+            if (FireControl.ShippedMapHalfMetres + spares > tuning.LandingExtentMetres)
             {
-                double disc = rules.DiscRadiusAt(tuning.DiscRadiusMetres, ReferenceCurvature, tuning.CometSizeMultiplier, size, tuning);
-                double biggest = rules.SizeMultiplier(tuning.CometSizeMultiplier, size) * LargestSiteMoles;
-                double safeThere = CometRules.Shipped.SafeDistance(biggest, tuning);
-                bool grows = rules.SizeMultiplier(tuning.CometSizeMultiplier, size) > rules.SizeMultiplier(tuning.CometSizeMultiplier, StandardPlanetSize);
-                if (grows ? disc / 2.0 < safeThere || disc / 2.0 > safeThere + 100.0 : Math.Abs(disc - tuning.DiscRadiusMetres) > 1e-9)
-                {
-                    return string.Format(c, "at planet size {0} the disc is {1:0} m: half of it is not the biggest rocket comet's safe distance there ({2:0} m) rounded up, or it is not the setting where K is no bigger than at Standard",
-                        size, disc, safeThere);
-                }
-            }
-            if (!(rules.DiscRadiusAt(tuning.DiscRadiusMetres, ReferenceCurvature, tuning.CometSizeMultiplier, 0.25, tuning) > tuning.DiscRadiusMetres + 300.0))
-            {
-                return "the disc does not grow on a Long planet, where K makes the biggest comet's safe distance pass half the setting";
-            }
-            if (Math.Abs(rules.DiscRadiusAt(tuning.DiscRadiusMetres, 0.45, tuning.CometSizeMultiplier, 0.25, tuning)
-                    - rules.DiscRadiusAt(tuning.DiscRadiusMetres, ReferenceCurvature, tuning.CometSizeMultiplier, 0.25, tuning) * ReferenceCurvature / 0.45) > 1e-9)
-            {
-                return "the disc that follows the planet's size does not then shrink with the world's curvature";
+                return string.Format(c, "the biggest rocket comet on a Long planet ({0:N0} mol) breaks windows out to {1:N0} m, so from a base at the map's edge it cannot land clear of it inside {2:N0} m",
+                    longest, spares, tuning.LandingExtentMetres);
             }
             return null;
         }

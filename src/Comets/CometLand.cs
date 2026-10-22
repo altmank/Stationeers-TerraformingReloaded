@@ -15,9 +15,10 @@ using UnityEngine;
 namespace TerraformingReloaded.Comets
 {
     /// <summary>
-    /// Bringing a comet down (docs/COMET-ROCKETS.md, "Bring it down", stage 6, and "Ground fire control"). A burn
-    /// commanded from a Satellite dish ends with the comet coming down (<see cref="CometFireControl"/>): it lands
-    /// where the rule puts that burn (<see cref="FireControl.Impact"/>). The
+    /// Bringing a comet down (docs/COMET-ROCKETS.md, "Bring it down", stage 6, "Ground fire control" and "Landing on
+    /// and off the map"). A burn commanded from a Satellite dish ends with the comet committed to coming down
+    /// (<see cref="CometFireControl"/>): it starts down at the point under it where it was committed and is carried
+    /// across the ground by the throw since, inside the landing area (<see cref="FireControl.Landing"/>). The
     /// comet leaves the map and the sky at once and falls for <see cref="CelestialTuning.EntryWindowSeconds"/>;
     /// every player is warned with the time to impact and their own distance from it, and the impact event is
     /// the console comet's own (<see cref="CometDirector"/>), timed to land at the end of the fall. At the
@@ -118,12 +119,14 @@ namespace TerraformingReloaded.Comets
         // ---- the burn's end ------------------------------------------------------------------------------------
 
         /// <summary>
-        /// Host, main thread: a burn has ended at <paramref name="endClock"/> having given this much, and it brings the
-        /// comet down. It lands where the rule puts that burn (<see cref="FireControl.Impact"/>), in the disc around the
-        /// pad, the fall starting at the burn's end; it leaves the map and the sky, every player is warned, and the
-        /// impact is the console comet's event. Null on success, else why not.
+        /// Host, main thread: a burn has ended at <paramref name="endClock"/> having committed the comet, standing as
+        /// <paramref name="state"/> says (its commitment point given). It lands at that point moved by the throw through
+        /// the fall, held to the landing area (<see cref="CometFireControl.LandingOf"/>), the fall starting at the burn's
+        /// end; it leaves the map and the sky, every player is warned, and the impact is the console comet's event,
+        /// coming in along the line from the commanding dish at <paramref name="dishX"/>, <paramref name="dishZ"/>.
+        /// Null on success, else why not.
         /// </summary>
-        internal static string BringDown(MapComet comet, double endClock, double endSimulationTime, BurnState state, long dishId, double padX, double padY, double padZ,
+        internal static string BringDown(MapComet comet, double endClock, double endSimulationTime, BurnState state, long dishId, double dishX, double dishY, double dishZ,
             double startClock, string how)
         {
             if (NetworkManager.IsClient)
@@ -138,26 +141,19 @@ namespace TerraformingReloaded.Comets
             {
                 return "another comet is coming down";
             }
-            SkyFrame? frame = CometSkyBodies.Frame();
-            if (frame == null)
+            if (!state.HasCommitPoint)
             {
-                return "there is no sky to bring it down through";
+                return "the burn has not committed it to coming down";
             }
             CelestialTuning tuning = Effective.Celestial;
             CultureInfo c = CultureInfo.InvariantCulture;
-            double radius = CometFireControl.DiscRadius(tuning);
-            SkyOrbit orbit = CometSkyBodies.For(comet.Id)?.Orbit ?? CometSkyBodies.OrbitOf(frame.Value, comet.Id);
-            FireImpact? found = FireControl.Shipped.Impact(CometSkyRules.Shipped, frame.Value, orbit, endSimulationTime, tuning.EntryWindowSeconds,
-                state.Backward, state.Right, tuning.OrbitSpeed, tuning.DeorbitDeltaV, padX, padZ, radius);
-            if (found == null)
-            {
-                return "the burn does not bring it down";
-            }
-            FireImpact hit = found.Value;
+            double half = CometFireControl.MapHalf();
+            double extent = CometFireControl.Extent(tuning);
+            GroundPoint lands = CometFireControl.LandingOf(state, tuning);
             double now = CometEvent.Clock;
 
-            Vector3 impact = CometTerrain.Ground(new Vector3((float)hit.Ground.X, 0f, (float)hit.Ground.Z), (float)padY, out string ground);
-            Vector3 travel = Travel(hit.Seen);
+            Vector3 impact = CometTerrain.Ground(new Vector3((float)lands.X, 0f, (float)lands.Z), (float)dishY, out string ground);
+            Vector3 travel = Travel(lands.X - dishX, lands.Z - dishZ, state);
             Chemistry.GasType[] gases;
             double[] moles;
             double mineralKg = 0.0;
@@ -191,8 +187,8 @@ namespace TerraformingReloaded.Comets
                 }
             }
             show = Math.Max(1.0, Math.Min(CometMap.MaxMoles, show));
-            LandingBurn record = new LandingBurn(dishId, padX, padZ, radius, state.Backward, state.Right, state.Spent, state.FuelLeft, endClock, endSimulationTime,
-                hit.LeadDegrees, state.Seconds, startClock);
+            LandingBurn record = new LandingBurn(dishId, dishX, dishZ, half, extent, state.Backward, state.Right, state.CommitX, state.CommitZ, state.CommitClock,
+                state.CommitSimulationTime, state.ThrowEast, state.ThrowNorth, state.Spent, state.FuelLeft, endClock, endSimulationTime, state.Seconds, startClock);
             CometLanding landing = new CometLanding(comet.Id, comet.Kind, gases, moles, mineralKg, airKgPerKg, show, impact.x, impact.y, impact.z, travel.x, travel.y, travel.z,
                 new System.Random().Next(), tuning.EntryWindowSeconds, endClock, 0.0, record);
             string wrong = landing.Refusal();
@@ -206,17 +202,26 @@ namespace TerraformingReloaded.Comets
                 return refused;
             }
             Log.Info(string.Format(c,
-                "[TR comet land] comet {0} brought down by {1} at clock {2:R} (now {3:R}), the burn's end: backward {4:R} m/s, right {5:R} m/s, fuel spent {6:R} mol, {7:R} left, after {8:R} s | lands {9:R} degrees round its orbit | pad ({10:R}, {11:R}) disc {12:R} m | dish {13} | lands ({14:R}, {15:R}, {16:R}) at clock {17:R}, after {18:R} s | {19} | ground: {20}",
-                comet.Id, how, endClock, now, state.Backward, state.Right, state.Spent, state.FuelLeft, state.Seconds, hit.LeadDegrees, padX, padZ, radius, dishId,
-                landing.ImpactX, landing.ImpactY, landing.ImpactZ, landing.ImpactClock, landing.FallSeconds, What(landing), ground));
+                "[TR comet land] comet {0} brought down by {1} at clock {2:R} (now {3:R}), the burn's end: backward {4:R} m/s, right {5:R} m/s, fuel spent {6:R} mol, {7:R} left, after {8:R} s | committed at clock {9:R} at ({10:R}, {11:R}), from dish {12} at ({13:R}, {14:R}) | thrown {15:R} m/s east, {16:R} north | map {17:R} m, landing area {18:R} m | lands ({19:R}, {20:R}, {21:R}) at clock {22:R}, after {23:R} s | {24} | ground: {25}",
+                comet.Id, how, endClock, now, state.Backward, state.Right, state.Spent, state.FuelLeft, state.Seconds, state.CommitClock, state.CommitX, state.CommitZ, dishId,
+                dishX, dishZ, state.ThrowEast, state.ThrowNorth, half, extent, landing.ImpactX, landing.ImpactY, landing.ImpactZ, landing.ImpactClock, landing.FallSeconds,
+                What(landing), ground));
             CometDirector.Land(landing);
             return null;
         }
 
-        /// <summary>The way in: outward along the impact's bearing from the pad, coming down at the console comet's angle.</summary>
-        private static Vector3 Travel(SkyVector direction)
+        /// <summary>
+        /// The way in: outward along the line from the commanding dish to the impact, coming down at the console
+        /// comet's angle. Landing on the dish itself, along the throw; with no throw either, from the point it was
+        /// committed at; else from the south.
+        /// </summary>
+        private static Vector3 Travel(double fromDishX, double fromDishZ, BurnState state)
         {
-            Vector3 flat = new Vector3((float)direction.X, 0f, (float)direction.Z);
+            Vector3 flat = new Vector3((float)fromDishX, 0f, (float)fromDishZ);
+            if (flat.sqrMagnitude < 1f)
+            {
+                flat = new Vector3((float)state.ThrowEast, 0f, (float)state.ThrowNorth);
+            }
             flat = flat.sqrMagnitude > 1e-8f ? flat.normalized : Vector3.forward;
             return (flat * Mathf.Cos(DescentDegrees * Mathf.Deg2Rad) - Vector3.up * Mathf.Sin(DescentDegrees * Mathf.Deg2Rad)).normalized;
         }

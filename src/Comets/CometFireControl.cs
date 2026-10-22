@@ -16,12 +16,14 @@ using TerraformingReloaded.Patching;
 namespace TerraformingReloaded.Comets
 {
     /// <summary>
-    /// Ground fire control (docs/COMET-ROCKETS.md, "Ground fire control"): a parked comet's engines run only while a
-    /// Satellite dish holds a link with it, by the dish's own pieces (<see cref="FireControl.Linked"/>), and a chip
-    /// orders them through two logic values the game leaves unused on a dish, Throttle and Orientation. The host
-    /// judges every link and runs every burn, in segments (<see cref="CometBurn"/>); a burn that ends having brought
-    /// the comet down hands it to <see cref="CometLand.BringDown"/>, one that ends short leaves it parked with its fuel
-    /// spent. Every machine works out the Map motherboard's icon from the links and burns the host sends.
+    /// Ground fire control (docs/COMET-ROCKETS.md, "Ground fire control" and "Landing on and off the map"): a parked
+    /// comet's engines run only while a Satellite dish holds a link with it, by the dish's own pieces
+    /// (<see cref="FireControl.Linked"/>), and a chip orders them through two logic values the game leaves unused on a
+    /// dish, Throttle and Orientation (a compass bearing). The host judges every link and runs every burn, in stretches
+    /// (<see cref="CometBurn"/>); the moment a burn commits the comet to coming down it records the point under the
+    /// comet, laid on the map from the commanding dish, and a burn that ends committed hands the comet to
+    /// <see cref="CometLand.BringDown"/>, one that ends short leaves it parked with its fuel spent. Every machine works
+    /// out the Map motherboard's icon from the links and burns the host sends.
     ///
     /// Main thread for <see cref="Step"/>; the orders are written from the logic tick's thread, and the readouts and
     /// the power draw read what the main thread published.
@@ -90,10 +92,10 @@ namespace TerraformingReloaded.Comets
             /// <summary>Linked, not burning: the point under the comet now, the ground track.</summary>
             Under,
 
-            /// <summary>Burning, not yet brought down: where it lands if the burn goes on as ordered until it just comes down.</summary>
+            /// <summary>Burning, not yet committed: where it commits if the burn goes on as ordered.</summary>
             OnceDown,
 
-            /// <summary>Burning and brought down: where it lands if the burn ends now.</summary>
+            /// <summary>Burning and committed: where it lands if the burn ends now.</summary>
             IfEndedNow,
         }
 
@@ -106,14 +108,15 @@ namespace TerraformingReloaded.Comets
             public readonly double X;
             public readonly double Z;
 
-            /// <summary>OnceDown: real seconds from now until the burn as ordered brings it down. 0 otherwise.</summary>
+            /// <summary>OnceDown: real seconds from now until the burn as ordered commits it. 0 otherwise.</summary>
             public readonly double SecondsToComeDown;
 
-            public readonly double PadX;
-            public readonly double PadZ;
+            /// <summary>Where the dish stands that the point under the comet is laid on the map from.</summary>
+            public readonly double DishX;
+            public readonly double DishZ;
             public readonly double Clock;
 
-            public View(int cometId, long dishId, ViewKind kind, double x, double z, double secondsToComeDown, double padX, double padZ, double clock)
+            public View(int cometId, long dishId, ViewKind kind, double x, double z, double secondsToComeDown, double dishX, double dishZ, double clock)
             {
                 CometId = cometId;
                 DishId = dishId;
@@ -121,13 +124,13 @@ namespace TerraformingReloaded.Comets
                 X = x;
                 Z = z;
                 SecondsToComeDown = secondsToComeDown;
-                PadX = padX;
-                PadZ = padZ;
+                DishX = dishX;
+                DishZ = dishZ;
                 Clock = clock;
             }
 
             public string Name => Kind == ViewKind.IfEndedNow ? "Comet " + CometId + ": lands here if the burn ends now"
-                : Kind == ViewKind.OnceDown ? "Comet " + CometId + ": lands here once the burn brings it down"
+                : Kind == ViewKind.OnceDown ? "Comet " + CometId + ": starts down here once the burn commits it"
                 : "Comet " + CometId + ": the point under it now";
         }
 
@@ -197,7 +200,6 @@ namespace TerraformingReloaded.Comets
             CometBurn[] burns = CometMap.Burns;
             List<BurnView> views = new List<BurnView>();
             double now = CometEvent.Clock;
-            CelestialTuning tuning = Effective.Celestial;
             foreach (CometBurn burn in burns)
             {
                 MapComet comet = CometMap.Find(burn.CometId);
@@ -205,10 +207,17 @@ namespace TerraformingReloaded.Comets
                 {
                     continue;
                 }
-                BurnState state = burn.At(comet, now);
-                views.Add(new BurnView(burn, state, FireControl.Shipped.Progress(state.Backward, state.Right, tuning.OrbitSpeed, tuning.DeorbitDeltaV)));
+                BurnState state = Settled(burn, comet, now);
+                views.Add(new BurnView(burn, state, ProgressOf(state)));
             }
             return views.ToArray();
+        }
+
+        /// <summary>The Progress a dish reads out for a burn standing here: 1 once the comet is committed, else the rule's.</summary>
+        public static double ProgressOf(BurnState state)
+        {
+            CelestialTuning tuning = Effective.Celestial;
+            return state.Committed ? 1.0 : FireControl.Shipped.Progress(state.Backward, state.Right, tuning.OrbitSpeed, tuning.DeorbitDeltaV);
         }
 
         /// <summary>Where a comet's burn stands at a moment on the shared clock, by the rule, from this machine's copy; null with no burn.</summary>
@@ -216,28 +225,70 @@ namespace TerraformingReloaded.Comets
         {
             CometBurn burn = CometMap.BurnOf(cometId);
             MapComet comet = CometMap.Find(cometId);
-            return burn == null || comet == null ? (BurnState?)null : burn.At(comet, clock);
+            return burn == null || comet == null ? (BurnState?)null : Settled(burn, comet, clock);
         }
 
         /// <summary>
         /// Where a comet comes down if its burn ends at a moment on the shared clock, by the rule, from this machine's
-        /// copies: what the Map motherboard shows once the burn has brought it down. Null with no burn, one off the
-        /// clock, or one that has not brought it down by then.
+        /// copies: what the Map motherboard shows once the burn has committed it. Null with no burn, one off the clock,
+        /// or one that has not committed it by then.
         /// </summary>
-        public static FireImpact? ImpactIfEndedAt(int cometId, double clock)
+        public static GroundPoint? LandingIfEndedAt(int cometId, double clock)
         {
             CometBurn burn = CometMap.BurnOf(cometId);
             MapComet comet = CometMap.Find(cometId);
-            CometSkyBodies.Shown shown = CometSkyBodies.For(cometId);
-            SkyFrame? frame = CometSkyBodies.Frame();
-            if (burn == null || !burn.OnClock || comet == null || shown == null || frame == null)
+            if (burn == null || !burn.OnClock || comet == null)
             {
                 return null;
             }
+            BurnState state = Settled(burn, comet, clock);
+            return state.HasCommitPoint ? LandingOf(state, Effective.Celestial) : (GroundPoint?)null;
+        }
+
+        /// <summary>Where a committed burn lands, standing as it does: its commitment point moved by its throw through the fall, held to the landing area.</summary>
+        public static GroundPoint LandingOf(BurnState state, CelestialTuning tuning) =>
+            FireControl.Shipped.Landing(new GroundPoint(state.CommitX, state.CommitZ), state.ThrowEast, state.ThrowNorth, tuning.EntryWindowSeconds, Extent(tuning));
+
+        /// <summary>
+        /// Where a burn stands at <paramref name="clock"/>, with the point it committed the comet at when that happened
+        /// in the stretch in force: the point under the comet then, laid on the map from the stretch's dish. Every
+        /// machine, from its own sky.
+        /// </summary>
+        internal static BurnState Settled(CometBurn burn, MapComet comet, double clock)
+        {
             CelestialTuning tuning = Effective.Celestial;
-            BurnState state = burn.At(comet, clock);
-            return FireControl.Shipped.Impact(CometSkyRules.Shipped, frame.Value, shown.Orbit, SimulationTimeAt(clock, frame.Value), tuning.EntryWindowSeconds,
-                state.Backward, state.Right, tuning.OrbitSpeed, tuning.DeorbitDeltaV, burn.PadX, burn.PadZ, DiscRadius(tuning));
+            BurnState state = burn.At(comet, clock, tuning.OrbitSpeed, tuning.DeorbitDeltaV);
+            if (!state.Committed || state.HasCommitPoint || double.IsNaN(state.CommitClock))
+            {
+                return state;
+            }
+            SkyFrame? frame = CometSkyBodies.Frame();
+            if (frame == null)
+            {
+                return state;
+            }
+            double sim = SimulationTimeAt(state.CommitClock, frame.Value);
+            return state.WithCommitPoint(PointUnder(comet.Id, burn.DishX, burn.DishZ, frame.Value, sim), sim);
+        }
+
+        /// <summary>The point under a parked comet at a sky time, laid on the map from a dish: the sky rule of the map.</summary>
+        public static GroundPoint PointUnder(int cometId, double dishX, double dishZ, SkyFrame frame, double simulationTime)
+        {
+            SkyOrbit orbit = CometSkyBodies.For(cometId)?.Orbit ?? CometSkyBodies.OrbitOf(frame, cometId);
+            SkyVector seen = CometSkyRules.Shipped.CometDirection(frame, orbit, simulationTime);
+            return FireControl.Shipped.CommitPoint(dishX, dishZ, seen, MapHalf());
+        }
+
+        /// <summary>Half a real second either side of a moment: how the way the comet's point is moving is judged.</summary>
+        private const double TrackSeconds = 0.5;
+
+        /// <summary>The compass bearing the point under a parked comet is moving on at a moment on the clock, laid on the map from a dish.</summary>
+        public static double TrackAt(int cometId, double dishX, double dishZ, SkyFrame frame, double clock)
+        {
+            SkyOrbit orbit = CometSkyBodies.For(cometId)?.Orbit ?? CometSkyBodies.OrbitOf(frame, cometId);
+            SkyVector before = CometSkyRules.Shipped.CometDirection(frame, orbit, SimulationTimeAt(clock - TrackSeconds, frame));
+            SkyVector after = CometSkyRules.Shipped.CometDirection(frame, orbit, SimulationTimeAt(clock + TrackSeconds, frame));
+            return FireControl.Shipped.TrackBearing(dishX, dishZ, before, after, MapHalf());
         }
 
         // ---- the parts -------------------------------------------------------------------------------------------
@@ -376,15 +427,19 @@ namespace TerraformingReloaded.Comets
         /// <summary>A Throttle as written, 0 to 100; anything that is not a number is 0.</summary>
         public static double Throttle(double value) => double.IsNaN(value) ? 0.0 : Math.Max(0.0, Math.Min(100.0, value));
 
-        /// <summary>An Orientation as written, turned into -180 to 180; anything that is not a number is 0.</summary>
+        /// <summary>An Orientation as written, a compass bearing turned into 0 to 360; anything that is not a number is 0, north.</summary>
         public static double Orientation(double value)
         {
             if (double.IsNaN(value) || double.IsInfinity(value))
             {
                 return 0.0;
             }
+            if (value >= 0.0 && value < 360.0)
+            {
+                return value;
+            }
             double turned = ((value % 360.0) + 360.0) % 360.0;
-            return turned > 180.0 ? turned - 360.0 : turned;
+            return turned >= 360.0 ? 0.0 : turned;
         }
 
         private static void GetLogicValuePostfix(SatelliteDish __instance, LogicType logicType, ref double __result)
@@ -580,7 +635,6 @@ namespace TerraformingReloaded.Comets
                 SkyVector seen = new SkyVector(v.x, v.y, v.z);
                 parked.Add(new Parked(comet, shown, seen, CometSkyRules.Shipped.BearingOf(seen).Height));
             }
-            List<UnityEngine.Vector3> pads = Pads(entry);
             FireControl rules = FireControl.Shipped;
             Dictionary<long, Reading> readings = new Dictionary<long, Reading>();
             List<FireLink> links = new List<FireLink>();
@@ -620,8 +674,7 @@ namespace TerraformingReloaded.Comets
                 if (linked)
                 {
                     UnityEngine.Vector3 at = dish.ThingTransformPosition;
-                    NearestPad(pads, at.x, at.z, out double padX, out double padY, out double padZ, at.y);
-                    links.Add(new FireLink(dish.ReferenceId, target.Comet.Id, order.Throttle / 100.0, order.Orientation, padX, padY, padZ));
+                    links.Add(new FireLink(dish.ReferenceId, target.Comet.Id, order.Throttle / 100.0, order.Orientation, at.x, at.y, at.z));
                 }
             }
             links.Sort((a, b) => a.DishId.CompareTo(b.DishId));
@@ -640,9 +693,9 @@ namespace TerraformingReloaded.Comets
                     continue;
                 }
                 CometBurn burn = CometMap.BurnOf(comet.Id);
-                BurnState? state = burn != null ? burn.At(comet, now) : (BurnState?)null;
+                BurnState? state = burn != null ? Settled(burn, comet, now) : (BurnState?)null;
                 double fuel = state?.FuelLeft ?? comet.FuelAtEntry;
-                double progress = state == null ? 0.0 : rules.Progress(state.Value.Backward, state.Value.Right, tuning.OrbitSpeed, tuning.DeorbitDeltaV);
+                double progress = state == null ? 0.0 : ProgressOf(state.Value);
                 double mass = comet.CometKg + CelestialRules.EngineMassKg * comet.Engines + fuel * comet.FuelKgPerMole;
                 filled[pair.Key] = new Reading(r.CometId, r.NearestId, r.Hash, r.AngleDegrees, r.HeightDegrees, r.Watts, r.Ratio, r.Working, progress, fuel, mass, r.Thrust);
             }
@@ -650,11 +703,12 @@ namespace TerraformingReloaded.Comets
         }
 
         /// <summary>
-        /// Host: the burn in force goes on, changes segment, or ends; with none, one starts for the first linked dish,
-        /// by id, ordering a Throttle. Returns the dish commanding it, 0 with none.
+        /// Host: the burn in force goes on, commits its comet, changes stretch, or ends; with none, one starts for the
+        /// first linked dish, by id, ordering a Throttle. Returns the dish commanding it, 0 with none.
         /// </summary>
         private static long Burn(List<FireLink> links, SkyFrame frame, double now, CelestialTuning tuning)
         {
+            CultureInfo c = CultureInfo.InvariantCulture;
             long commanding = 0L;
             foreach (CometBurn found in CometMap.Burns)
             {
@@ -673,12 +727,24 @@ namespace TerraformingReloaded.Comets
                         continue;
                     }
                     burn = burn.BackOnClock(now);
+                    if (double.IsNaN(burn.Track) && !burn.Committed)
+                    {
+                        burn = burn.WithTrack(TrackAt(comet.Id, burn.DishX, burn.DishZ, frame, now));
+                    }
                     CometMap.BurnChanged(burn);
-                    Log.Info(string.Format(CultureInfo.InvariantCulture, "[TR comet fire] comet {0}'s burn goes on from clock {1:R}, {2:R} s into its segment: {3}",
+                    Log.Info(string.Format(c, "[TR comet fire] comet {0}'s burn goes on from clock {1:R}, {2:R} s into its stretch: {3}",
                         comet.Id, now, burn.MarkSeconds, burn.Describe(now)));
                 }
+                BurnState state = Settled(burn, comet, now);
+                if (!burn.Committed && state.HasCommitPoint)
+                {
+                    burn = burn.CommittedAt(comet, now, tuning.OrbitSpeed, tuning.DeorbitDeltaV, new GroundPoint(state.CommitX, state.CommitZ), state.CommitSimulationTime);
+                    CometMap.BurnChanged(burn);
+                    Log.Info(string.Format(c, "[TR comet fire] comet {0} is committed to coming down at clock {1:R}, at ({2:R}, {3:R}) under it, laid on the map from dish {4} at ({5:R}, {6:R}): {7}",
+                        comet.Id, burn.CommitClock, burn.CommitX, burn.CommitZ, burn.DishId, burn.DishX, burn.DishZ, burn.Describe(now)));
+                    state = Settled(burn, comet, now);
+                }
                 FireLink? commander = Commander(links, comet.Id);
-                BurnState state = burn.At(comet, now);
                 if (state.FuelOut)
                 {
                     End(burn, comet, Math.Min(now, state.FuelOutClock), frame, tuning, "its fuel ran out");
@@ -689,14 +755,15 @@ namespace TerraformingReloaded.Comets
                     End(burn, comet, now, frame, tuning, Why(links, comet.Id));
                     continue;
                 }
-                FireLink c = commander.Value;
-                if (c.DishId != burn.DishId || !c.Throttle.Equals(burn.Throttle) || !c.Orientation.Equals(burn.Orientation) || !c.PadX.Equals(burn.PadX) || !c.PadZ.Equals(burn.PadZ))
+                FireLink l = commander.Value;
+                if (l.DishId != burn.DishId || !l.Throttle.Equals(burn.Throttle) || !l.Orientation.Equals(burn.Orientation) || !l.X.Equals(burn.DishX) || !l.Z.Equals(burn.DishZ))
                 {
-                    CometBurn next = burn.Segmented(comet, now, c.DishId, c.Throttle, c.Orientation, c.PadX, c.PadY, c.PadZ);
+                    double track = state.Committed ? double.NaN : TrackAt(comet.Id, l.X, l.Z, frame, now);
+                    CometBurn next = burn.Segmented(state, now, l.DishId, l.Throttle, l.Orientation, l.X, l.Y, l.Z, track);
                     CometMap.BurnChanged(next);
-                    Log.Info(string.Format(CultureInfo.InvariantCulture, "[TR comet fire] comet {0}'s burn takes a new segment at clock {1:R}: {2}", comet.Id, now, next.Describe(now)));
+                    Log.Info(string.Format(c, "[TR comet fire] comet {0}'s burn takes a new stretch at clock {1:R}: {2}", comet.Id, now, next.Describe(now)));
                 }
-                commanding = c.DishId;
+                commanding = l.DishId;
             }
             if (CometMap.Burns.Length > 0 || CometLand.Busy())
             {
@@ -709,10 +776,10 @@ namespace TerraformingReloaded.Comets
                 {
                     continue;
                 }
-                CometBurn burn = new CometBurn(comet.Id, link.DishId, link.Throttle, link.Orientation, link.PadX, link.PadY, link.PadZ, 0.0, 0.0, 0.0, 0.0, now, 0.0, now);
+                CometBurn burn = CometBurn.Starting(comet.Id, link.DishId, link.Throttle, link.Orientation, link.X, link.Y, link.Z, TrackAt(comet.Id, link.X, link.Z, frame, now), now);
                 if (CometMap.BurnStarted(burn) == null)
                 {
-                    Log.Info(string.Format(CultureInfo.InvariantCulture, "[TR comet fire] comet {0}'s burn starts at clock {1:R}, commanded by dish {2}: {3} | {4:R} mol of fuel, {5:R} kg, {6} engines",
+                    Log.Info(string.Format(c, "[TR comet fire] comet {0}'s burn starts at clock {1:R}, commanded by dish {2}: {3} | {4:R} mol of fuel, {5:R} kg, {6} engines",
                         comet.Id, now, link.DishId, burn.Describe(now), comet.FuelAtEntry, comet.CometKg, comet.Engines));
                     return link.DishId;
                 }
@@ -745,18 +812,22 @@ namespace TerraformingReloaded.Comets
             return "no dish holds the link";
         }
 
-        /// <summary>Host: a burn ends at <paramref name="endClock"/>. Brought down, it comes down; short of that, the comet stays parked with what it burnt gone.</summary>
+        /// <summary>Host: a burn ends at <paramref name="endClock"/>. Committed, it comes down; short of that, the comet stays parked with what it burnt gone.</summary>
         private static void End(CometBurn burn, MapComet comet, double endClock, SkyFrame frame, CelestialTuning tuning, string why)
         {
             CultureInfo c = CultureInfo.InvariantCulture;
-            BurnState state = burn.At(comet, endClock);
-            double progress = FireControl.Shipped.Progress(state.Backward, state.Right, tuning.OrbitSpeed, tuning.DeorbitDeltaV);
-            Log.Info(string.Format(c, "[TR comet fire] comet {0}'s burn ends at clock {1:R} ({2}) after {3:R} s: backward {4:R} m/s, right {5:R} m/s, Progress {6:R}, {7:R} mol spent, {8:R} left",
-                comet.Id, endClock, why, state.Seconds, state.Backward, state.Right, progress, state.Spent, state.FuelLeft));
-            if (progress >= 1.0)
+            BurnState state = Settled(burn, comet, endClock);
+            double progress = ProgressOf(state);
+            Log.Info(string.Format(c, "[TR comet fire] comet {0}'s burn ends at clock {1:R} ({2}) after {3:R} s: backward {4:R} m/s, right {5:R} m/s, Progress {6:R}, {7}, {8:R} mol spent, {9:R} left",
+                comet.Id, endClock, why, state.Seconds, state.Backward, state.Right, progress,
+                state.Committed ? string.Format(c, "committed at ({0:R}, {1:R}), thrown {2:R} m/s east and {3:R} north", state.CommitX, state.CommitZ, state.ThrowEast, state.ThrowNorth) : "not committed",
+                state.Spent, state.FuelLeft));
+            if (state.Committed)
             {
-                string refused = CometLand.BringDown(comet, endClock, SimulationTimeAt(endClock, frame), state, burn.DishId, burn.PadX, burn.PadY, burn.PadZ, burn.StartClock,
-                    "dish " + burn.DishId + "'s burn, " + why);
+                string refused = state.HasCommitPoint
+                    ? CometLand.BringDown(comet, endClock, SimulationTimeAt(endClock, frame), state, burn.DishId, burn.DishX, burn.DishY, burn.DishZ, burn.StartClock,
+                        "dish " + burn.DishId + "'s burn, " + why)
+                    : "the point it was committed at could not be worked out";
                 if (refused == null)
                 {
                     Remember(new Ended(comet.Id, burn.DishId, burn.StartClock, endClock, state, progress, true, why));
@@ -811,7 +882,7 @@ namespace TerraformingReloaded.Comets
                 return new View[0];
             }
             FireControl rules = FireControl.Shipped;
-            double radius = DiscRadius(tuning);
+            double half = MapHalf();
             double simNow = SimulationTimeAt(now, frame);
             List<View> views = new List<View>(links.Length);
             foreach (FireLink link in links)
@@ -825,95 +896,54 @@ namespace TerraformingReloaded.Comets
                 CometBurn burn = CometMap.BurnOf(comet.Id);
                 if (burn != null && burn.OnClock && burn.DishId == link.DishId)
                 {
-                    BurnState state = burn.At(comet, now);
-                    if (rules.ComesDown(state.Backward, state.Right, tuning.OrbitSpeed, tuning.DeorbitDeltaV))
+                    BurnState state = Settled(burn, comet, now);
+                    if (state.Committed)
                     {
-                        FireImpact? hit = rules.Impact(CometSkyRules.Shipped, frame, shown.Orbit, simNow, tuning.EntryWindowSeconds, state.Backward, state.Right,
-                            tuning.OrbitSpeed, tuning.DeorbitDeltaV, burn.PadX, burn.PadZ, radius);
-                        if (hit != null)
+                        if (state.HasCommitPoint)
                         {
-                            views.Add(new View(comet.Id, link.DishId, ViewKind.IfEndedNow, hit.Value.Ground.X, hit.Value.Ground.Z, 0.0, burn.PadX, burn.PadZ, now));
+                            GroundPoint lands = LandingOf(state, tuning);
+                            views.Add(new View(comet.Id, link.DishId, ViewKind.IfEndedNow, lands.X, lands.Z, 0.0, burn.DishX, burn.DishZ, now));
                         }
                         continue;
                     }
-                    double more = rules.DeltaVToComeDown(state.Backward, state.Right, burn.Orientation, tuning.OrbitSpeed, tuning.DeorbitDeltaV);
-                    double seconds = rules.SecondsFor(comet.CometKg, comet.Engines, state.FuelLeft, burn.Throttle, more, comet.FuelKgPerMole);
+                    double angle = rules.PushFromTrack(burn.Orientation, burn.Track);
+                    double seconds = rules.SecondsToCommit(comet.CometKg, comet.Engines, state.FuelLeft, burn.Throttle, state.Backward, state.Right, angle,
+                        tuning.OrbitSpeed, tuning.DeorbitDeltaV, comet.FuelKgPerMole);
                     if (double.IsNaN(seconds))
                     {
                         continue;
                     }
-                    FireControl.Along(more, burn.Orientation, out double backward, out double right);
-                    FireImpact? once = rules.Impact(CometSkyRules.Shipped, frame, shown.Orbit, simNow + seconds * frame.TimeScale, tuning.EntryWindowSeconds,
-                        state.Backward + backward, state.Right + right, tuning.OrbitSpeed, tuning.DeorbitDeltaV, burn.PadX, burn.PadZ, radius);
-                    if (once != null)
-                    {
-                        views.Add(new View(comet.Id, link.DishId, ViewKind.OnceDown, once.Value.Ground.X, once.Value.Ground.Z, seconds, burn.PadX, burn.PadZ, now));
-                    }
+                    GroundPoint once = rules.CommitPoint(burn.DishX, burn.DishZ, CometSkyRules.Shipped.CometDirection(frame, shown.Orbit, simNow + seconds * frame.TimeScale), half);
+                    views.Add(new View(comet.Id, link.DishId, ViewKind.OnceDown, once.X, once.Z, seconds, burn.DishX, burn.DishZ, now));
                     continue;
                 }
-                SkyVector seen = CometSkyRules.Shipped.CometDirection(frame, shown.Orbit, simNow);
-                GroundPoint under = CelestialRules.Shipped.SkyPoint(link.PadX, link.PadZ, seen.X, seen.Y, seen.Z, radius);
-                views.Add(new View(comet.Id, link.DishId, ViewKind.Under, under.X, under.Z, 0.0, link.PadX, link.PadZ, now));
+                GroundPoint under = rules.CommitPoint(link.X, link.Z, CometSkyRules.Shipped.CometDirection(frame, shown.Orbit, simNow), half);
+                views.Add(new View(comet.Id, link.DishId, ViewKind.Under, under.X, under.Z, 0.0, link.X, link.Z, now));
             }
             return views.ToArray();
         }
 
-        // ---- the disc and the pads -------------------------------------------------------------------------------
+        // ---- the map ---------------------------------------------------------------------------------------------
 
-        /// <summary>The disc in force on this world and planet size.</summary>
-        public static double DiscRadius(CelestialTuning tuning)
-        {
-            double curvature = WorldSetting.Current?.Data?.TerrainSettings?.Curvature?.Value ?? 0f;
-            double size = CometMap.PlanetSize();
-            return tuning.DiscRadiusAt(curvature, size > 0.0 ? size : CelestialRules.StandardPlanetSize);
-        }
+        /// <summary>
+        /// The map's half-width on this world, metres: the voxel world's own (VoxelConstants.Offset), which the game
+        /// sets from the world's TerrainSettings WorldSize when it loads the terrain.
+        /// </summary>
+        public static double MapHalf() => TerrainSystem.VoxelConstants.Offset;
 
-        /// <summary>Where a rocket comes to rest on each launch pad on the ground under Entry.</summary>
-        public static List<UnityEngine.Vector3> Pads(SpaceMapNode entry)
-        {
-            List<UnityEngine.Vector3> pads = new List<UnityEngine.Vector3>();
-            foreach (NodeConnection connection in entry.ChildConnections)
-            {
-                SpaceMapNode child = connection?.Child;
-                if (child?.NodeType == NodeType.LaunchPad && child.Owner != null && !child.Owner.IsOrbital)
-                {
-                    pads.Add(child.Owner.RocketTransformPosition);
-                }
-            }
-            return pads;
-        }
-
-        /// <summary>The pad nearest a point, along the ground, with where a rocket rests on it; the point itself at <paramref name="y"/>, and false, with no pad.</summary>
-        public static bool NearestPad(List<UnityEngine.Vector3> pads, double x, double z, out double padX, out double padY, out double padZ, double y = 0.0)
-        {
-            padX = x;
-            padY = y;
-            padZ = z;
-            double best = double.PositiveInfinity;
-            foreach (UnityEngine.Vector3 pad in pads)
-            {
-                double dx = pad.x - x;
-                double dz = pad.z - z;
-                double d = dx * dx + dz * dz;
-                if (d < best)
-                {
-                    best = d;
-                    padX = pad.x;
-                    padY = pad.y;
-                    padZ = pad.z;
-                }
-            }
-            return best < double.PositiveInfinity;
-        }
+        /// <summary>The landing area's half-width on this world: LandingExtentMetres, never less than the map's.</summary>
+        public static double Extent(CelestialTuning tuning) => FireControl.LandingExtent(tuning.LandingExtentMetres, MapHalf());
 
         // ---- staging -----------------------------------------------------------------------------------------------
 
         /// <summary>
-        /// Host, main thread (terraform comet down): a burn of this Δv has just ended, from the pad nearest the world's
-        /// origin: the fuel the rocket rule says it costs is spent, and the comet comes down where the rule puts that
-        /// burn ending now. Null on success, else why not.
+        /// Host, main thread (terraform comet down): a burn has just committed the comet where it is in the sky now,
+        /// laid on the map from the world's origin, and has gone on to throw it <paramref name="throwSpeed"/> m/s on
+        /// the compass bearing <paramref name="bearing"/>: the fuel the rocket rule says committing it straight back and
+        /// then that throw cost is spent, and it comes down where the rule puts that burn ending now. Null on success,
+        /// else why not.
         /// </summary>
-        internal static string Down(int id, double backward, double right, out string done)
+        internal static string Down(int id, double throwSpeed, double bearing, out string done)
         {
             done = null;
             CultureInfo c = CultureInfo.InvariantCulture;
@@ -926,7 +956,8 @@ namespace TerraformingReloaded.Comets
             {
                 return "Comet " + id + " is not parked at Entry. terraform comet list shows the comets.";
             }
-            if (CometSkyBodies.For(id) == null)
+            CometSkyBodies.Shown shown = CometSkyBodies.For(id);
+            if (shown == null)
             {
                 return "Comet " + id + " is not in the sky yet; try again in a moment.";
             }
@@ -939,38 +970,46 @@ namespace TerraformingReloaded.Comets
                 return "Another comet is coming down, or its show is still playing.";
             }
             SkyFrame? frame = CometSkyBodies.Frame();
-            SpaceMapNode entry = SpaceMap.Current?.EntryNode;
-            if (frame == null || entry == null)
+            if (frame == null || SpaceMap.Current?.EntryNode == null)
             {
                 return "There is no sky to bring it down through.";
             }
+            if (!(throwSpeed >= 0.0))
+            {
+                return "The throw is a speed, 0 or more metres a second.";
+            }
+            double now = CometEvent.Clock;
+            double simNow = SimulationTimeAt(now, frame.Value);
+            SkyVector seen = CometSkyRules.Shipped.CometDirection(frame.Value, shown.Orbit, simNow);
+            double height = CometSkyRules.Shipped.BearingOf(seen).Height;
+            if (!(height > 0.0))
+            {
+                return string.Format(c, "Comet {0} is below the horizon ({1:0.#} degrees), where no dish could reach it; try again when it is up.", id, height);
+            }
             CelestialTuning tuning = Effective.Celestial;
             FireControl rules = FireControl.Shipped;
-            if (!rules.ComesDown(backward, right, tuning.OrbitSpeed, tuning.DeorbitDeltaV))
-            {
-                return string.Format(c, "A burn of {0:0.#} m/s backward and {1:0.#} m/s to the right does not bring comet {2} down: it needs a Progress of 1, and that is {3:0.###}.",
-                    backward, right, id, rules.Progress(backward, right, tuning.OrbitSpeed, tuning.DeorbitDeltaV));
-            }
-            double deltaV = Math.Sqrt(backward * backward + right * right);
+            double deltaV = tuning.DeorbitDeltaV + throwSpeed;
             double fuel = comet.FuelAtEntry;
             double seconds = rules.SecondsFor(comet.CometKg, comet.Engines, fuel, 1.0, deltaV, comet.FuelKgPerMole);
             if (double.IsNaN(seconds))
             {
-                return string.Format(c, "Comet {0}'s fuel cannot give {1:0.#} m/s: its {2:N0} mol and {3} engines give at most {4:0.#} m/s.",
-                    id, deltaV, fuel, comet.Engines, CelestialRules.Shipped.DeltaVAfter(comet.CometKg, comet.Engines, fuel, 1e12, comet.FuelKgPerMole));
+                return string.Format(c, "Comet {0}'s fuel cannot give {1:0.#} m/s, {2:0.#} to commit it and {3:0.#} to throw it: its {4:N0} mol and {5} engines give at most {6:0.#} m/s.",
+                    id, deltaV, tuning.DeorbitDeltaV, throwSpeed, fuel, comet.Engines, CelestialRules.Shipped.DeltaVAfter(comet.CometKg, comet.Engines, fuel, 1e12, comet.FuelKgPerMole));
             }
             Push push = rules.Segment(comet.CometKg, comet.Engines, fuel, 1.0, seconds, comet.FuelKgPerMole);
-            double now = CometEvent.Clock;
-            NearestPad(Pads(entry), 0.0, 0.0, out double padX, out double padY, out double padZ);
-            BurnState state = new BurnState(backward, right, push.Spent, Math.Max(0.0, fuel - push.Spent), seconds, false, double.NaN);
-            string refused = CometLand.BringDown(comet, now, SimulationTimeAt(now, frame.Value), state, 0L, padX, padY, padZ, now - seconds, "terraform comet down");
+            double orientation = Orientation(bearing);
+            FireControl.Compass(orientation, out double east, out double north);
+            GroundPoint commit = rules.CommitPoint(0.0, 0.0, seen, MapHalf());
+            BurnState state = new BurnState(tuning.DeorbitDeltaV, 0.0, push.Spent, Math.Max(0.0, fuel - push.Spent), seconds, false, double.NaN,
+                true, now, simNow, commit.X, commit.Z, throwSpeed * east, throwSpeed * north);
+            string refused = CometLand.BringDown(comet, now, simNow, state, 0L, 0.0, 0.0, 0.0, now - seconds, "terraform comet down");
             if (refused != null)
             {
                 return "Comet " + id + " could not be brought down: " + refused + ".";
             }
             LandingView landing = Array.Find(CometLand.Falling(), l => l.CometId == id);
-            done = string.Format(c, "Comet {0} comes down as a burn of {1:0.#} m/s backward and {2:0.#} m/s to the right ending now would bring it: {3:N0} mol of fuel spent, as {4:0.#} s at full throttle. It lands {5:0.#} degrees round its orbit, at ({6:N0}, {7:N0}), in {8:N0} s.",
-                id, backward, right, push.Spent, seconds, landing.LeadDegrees, landing.ImpactX, landing.ImpactZ, landing.FallSeconds);
+            done = string.Format(c, "Comet {0} comes down as a burn from the world's origin would bring it, committing it now, {1:0.#} degrees up, and throwing it {2:0.#} m/s on a bearing of {3:0.#}: {4:N0} mol of fuel spent, as {5:0.#} s at full throttle. It starts down at ({6:N0}, {7:N0}) and lands at ({8:N0}, {9:N0}) in {10:N0} s.",
+                id, height, throwSpeed, orientation, push.Spent, seconds, commit.X, commit.Z, landing.ImpactX, landing.ImpactZ, landing.FallSeconds);
             return null;
         }
 

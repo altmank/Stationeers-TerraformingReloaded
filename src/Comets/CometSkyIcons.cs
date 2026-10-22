@@ -122,17 +122,17 @@ namespace TerraformingReloaded.Comets
         /// <summary>An id of the panel's own kind that no beacon has: below every thing's, one for each dish's link.</summary>
         private static long IconId(CometFireControl.View icon) => -(1L << 42) - Math.Abs(icon.DishId);
 
-        /// <summary>The icons as the map's text names them: what each stands for, where, and how far from the pad its disc is around.</summary>
+        /// <summary>The icons as the map's text names them: what each stands for, where, and how far from the dish the point under the comet is laid out from.</summary>
         public static string Describe(CometFireControl.View[] icons)
         {
             CultureInfo c = CultureInfo.InvariantCulture;
             StringBuilder text = new StringBuilder();
             foreach (CometFireControl.View icon in icons)
             {
-                double fromPad = Math.Sqrt((icon.X - icon.PadX) * (icon.X - icon.PadX) + (icon.Z - icon.PadZ) * (icon.Z - icon.PadZ));
+                double fromDish = Math.Sqrt((icon.X - icon.DishX) * (icon.X - icon.DishX) + (icon.Z - icon.DishZ) * (icon.Z - icon.DishZ));
                 text.Append("<color=#8ce6ff>").Append(icon.Name).Append("</color> <color=grey>[")
                     .Append(Math.Round(icon.X).ToString(c)).Append(", ").Append(Math.Round(icon.Z).ToString(c)).Append("]</color>")
-                    .Append(string.Format(c, ", {0:N0} m from the pad", fromPad));
+                    .Append(string.Format(c, ", {0:N0} m from the dish", fromDish));
                 if (icon.Kind == CometFireControl.ViewKind.OnceDown)
                 {
                     text.Append(string.Format(c, ", in {0:N0} s of burn", icon.SecondsToComeDown));

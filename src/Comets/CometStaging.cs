@@ -23,7 +23,7 @@ namespace TerraformingReloaded.Comets
     ///   terraform comet rocket [&lt;n&gt; [&lt;site&gt;|entry] [fill]]: a trip ending, by the game's own travel
     ///     step, and the game's own refuel with the premix the Fuel action takes;
     ///   terraform comet arrive &lt;id&gt; [strand]: a comet's flight flown to the end the rule gives it.
-    ///   terraform comet down &lt;id&gt; [&lt;backward&gt; [&lt;sideways&gt;]]: a parked comet brought down as a dish's burn of that much ending now would.
+    ///   terraform comet down &lt;id&gt; [&lt;throw m/s&gt; [&lt;bearing&gt;]]: a parked comet committed now and thrown, as a dish's burn from the world's origin would.
     /// </summary>
     internal static class CometStaging
     {
@@ -33,7 +33,7 @@ namespace TerraformingReloaded.Comets
             + "and fill tops up its fuel tanks with 2:1 methane and oxygen as the game's rocket refuel does. "
             + "terraform comet arrive <id> brings a comet in flight to orbit now, as if it had set off long enough ago; "
             + "terraform comet arrive <id> strand stops one that runs out of fuel where it would. "
-            + "terraform comet down <id> [<backward m/s> [<sideways m/s>]] brings a parked comet down as a dish's burn of that much ending now would, "
+            + "terraform comet down <id> [<throw m/s> [<bearing>]] brings a parked comet down as a dish's burn from the world's origin would, committing it now and throwing it that fast on that compass bearing, "
             + "spending the fuel the burn takes; straight down by default.";
 
         /// <summary>Most hops a staged trip is ended through; a route on a shipped map has a few.</summary>
@@ -477,25 +477,25 @@ namespace TerraformingReloaded.Comets
         // ---- down -------------------------------------------------------------------------------------------
 
         /// <summary>
-        /// A parked comet brought down as a burn commanded from a Satellite dish would bring it, the burn ending now
-        /// (CometFireControl.Down): the Δv backward along its path and to the right, by default all its orbit's speed
-        /// backward, so it falls straight down; the fuel the rocket rule says that burn takes is spent.
+        /// A parked comet brought down as a burn commanded from a Satellite dish at the world's origin would bring it,
+        /// the burn ending now (CometFireControl.Down): committed where it is in the sky now, then thrown this many m/s
+        /// on a compass bearing, by default nothing, so it drops onto the point under it; the fuel the rocket rule says
+        /// that burn takes is spent.
         /// </summary>
         public static string Down(string[] args)
         {
-            const string usage = "terraform comet down <id> [<backward m/s> [<sideways m/s>]]: the comet's number from terraform comet list; sideways is to the right of its travel, negative to the left.";
+            const string usage = "terraform comet down <id> [<throw m/s> [<bearing>]]: the comet's number from terraform comet list; the throw is how fast it is pushed across the ground once it is coming down (as many metres further for each m/s as the fall's EntryWindowSeconds, 50 unless the world changed it), the bearing which way, in degrees clockwise from north.";
             if (args.Length < 3 || args.Length > 5 || !int.TryParse(args[2], NumberStyles.Integer, C, out int id))
             {
                 return usage;
             }
-            CelestialTuning tuning = Effective.Celestial;
-            double backward = tuning.OrbitSpeed;
-            double right = 0.0;
-            if ((args.Length > 3 && !Number(args[3], out backward)) || (args.Length > 4 && !Number(args[4], out right)))
+            double throwSpeed = 0.0;
+            double bearing = 0.0;
+            if ((args.Length > 3 && !Number(args[3], out throwSpeed)) || (args.Length > 4 && !Number(args[4], out bearing)) || throwSpeed < 0.0)
             {
                 return usage;
             }
-            string refused = CometFireControl.Down(id, backward, right, out string done);
+            string refused = CometFireControl.Down(id, throwSpeed, bearing, out string done);
             return refused ?? done;
         }
 

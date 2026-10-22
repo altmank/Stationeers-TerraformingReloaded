@@ -35,7 +35,7 @@ namespace TerraformingReloaded.Comets
         public const string SaveEntryName = "tr-comets.xml";
 
         /// <summary>The comets entry this build writes; it reads this and every earlier one (MapComet.FromRecord).</summary>
-        public const int SaveVersion = 4;
+        public const int SaveVersion = 5;
 
         /// <summary>The least real time between two sends of the list while an action keeps changing a comet.</summary>
         private const double ChangeSendSeconds = 2.0;
@@ -1125,7 +1125,7 @@ namespace TerraformingReloaded.Comets
             {
                 // At Entry: what its flight left, less what its burns there have spent.
                 CometBurn burn = BurnOf(comet.Id);
-                fuelLeft = burn == null ? comet.FuelAtEntry : burn.At(comet, now).FuelLeft;
+                fuelLeft = burn == null ? comet.FuelAtEntry : burn.At(comet, now, Effective.Celestial.OrbitSpeed, Effective.Celestial.DeorbitDeltaV).FuelLeft;
             }
             int hop = Math.Max(0, Math.Min(comet.Hops.Length - 1, position.Stop.Hop));
             long from = RouteNode(comet, hop)?.ReferenceId ?? comet.Route[hop];
@@ -1155,9 +1155,11 @@ namespace TerraformingReloaded.Comets
         /// every payload bay at Entry, which the game neither saves nor sends (0.20.0). 4: a bay's target may be
         /// NaN, a bay that aims untracked, and after the targets every comet brought down and still falling
         /// (0.21.0). 5: each comet's fuel spent at Entry after its hops; every dish holding a link where the bays'
-        /// targets were; after the falls, every burn under way (0.23.0 on).
+        /// targets were; after the falls, every burn under way (0.23.0). 6: a link carries where its dish stands, a burn
+        /// its compass bearing, the dish it is laid on the map from, the comet's track, whether it is committed and where,
+        /// and the throw since (0.24.0 on).
         /// </summary>
-        private const byte WireLayout = 5;
+        private const byte WireLayout = 6;
 
         private const int MaxLinks = 4096;
 
@@ -1690,7 +1692,8 @@ namespace TerraformingReloaded.Comets
                 file.Comets.Add(comet.ToRecord(saved));
             }
             // Two falls, an ice comet brought down by a dish's burn and a mineral comet by the staging verb, each part way down at the save.
-            LandingBurn aimed = new LandingBurn(77L, 10.0, 20.0, 5100.0, 1234.5678 / 7.0, -98.7654321, 1801.3441234, 0.1 + 0.2, start, 4567.25, 97.654321, 65.4321, start - 65.4321);
+            LandingBurn aimed = new LandingBurn(77L, 10.0, 20.0, 2048.0, 8192.0, 1234.5678 / 7.0, -98.7654321, -310.25 / 3.0, 1999.5, start - 12.5, 4500.125, 61.0 / 3.0, -7.0 / 9.0,
+                1801.3441234, 0.1 + 0.2, start, 4567.25, 65.4321, start - 65.4321);
             CometLanding ice = new CometLanding(6, CometKind.Ice, gases, new[] { 0.7 * moles[0], 0.7 * moles[1] }, 0.0, 0.0, 0.7 * (moles[0] + moles[1]),
                 1300.1, 312.25 / 3.0, -1000.0 / 3.0, 0.6, -0.4, Math.Sqrt(1.0 - 0.52), 123456, 50.0, saved - 10.0 / 3.0, 0.0, aimed);
             CometLanding rock = new CometLanding(7, CometKind.Mineral, new[] { Chemistry.GasType.CarbonDioxide }, new[] { 1234.5 / 7.0 }, 2.592 * 1000.0 / 3.0, 0.7, 1234.5 / 7.0,
@@ -1701,10 +1704,18 @@ namespace TerraformingReloaded.Comets
                 file.Landings.Add(fall.ToRecord(saved));
             }
             file.Rockets.Add(new CometRocketRecord { Id = 9876543210L, Action = CometModes.Name(CometModes.Fuel) });
-            // A burn on the parked comet, part way into its second segment at the save, and a dish's order.
-            CometBurn burn = new CometBurn(8, 4444L, 0.75, -33.3, 100.5, 300.25, -400.125, 50.0 / 3.0, 7.0 / 3.0, 1234.5 / 7.0, 12.5, saved - 3.25, 0.0, saved - 15.75);
+            // A burn on the parked comet, part way into its second stretch at the save, and a dish's order; and the same
+            // burn once committed and thrown, on a second parked comet.
+            CometBurn burn = new CometBurn(8, 4444L, 0.75, 326.7, 100.5, 300.25, -400.125, 211.25, 50.0 / 3.0, 7.0 / 3.0, false, double.NaN, double.NaN, double.NaN, double.NaN,
+                0.0, 0.0, 1234.5 / 7.0, 12.5, saved - 3.25, 0.0, saved - 15.75);
+            MapComet parkedToo = new MapComet(9, MapCometState.Flying, CometKind.Ice, gases, moles, 0.0, 0, 18765.4321, 2, 30000.0 / 7.0, 0.016, 42L, route, hops, start, 0.0);
+            parkedToo = parkedToo.Settled(true);
+            CometBurn thrown = new CometBurn(9, 4445L, 0.5, 90.25, -1200.5, 280.0, 900.125, 33.0, 108.5 + 1.0 / 3.0, -0.125, true, -1500.0 / 7.0, 1999.75, saved - 9.5, 4321.0625,
+                12.0 / 7.0, -5.0 / 3.0, 2345.5 / 3.0, 70.25, saved - 1.75, 0.5, saved - 80.0);
+            file.Comets.Add(parkedToo.ToRecord(saved));
             file.Burns.Add(burn.ToRecord(saved));
-            file.Dishes.Add(new CometDishRecord { Id = 4444L, Throttle = (75.0).ToString("R", CultureInfo.InvariantCulture), Orientation = (-33.3).ToString("R", CultureInfo.InvariantCulture) });
+            file.Burns.Add(thrown.ToRecord(saved));
+            file.Dishes.Add(new CometDishRecord { Id = 4444L, Throttle = (75.0).ToString("R", CultureInfo.InvariantCulture), Orientation = (326.7).ToString("R", CultureInfo.InvariantCulture) });
             CometSaveFile read;
             using (MemoryStream bytes = new MemoryStream())
             {
@@ -1712,7 +1723,7 @@ namespace TerraformingReloaded.Comets
                 bytes.Position = 0;
                 read = Serializer.Value.Deserialize(bytes) as CometSaveFile;
             }
-            if (read?.Comets == null || read.Comets.Count != before.Length)
+            if (read?.Comets == null || read.Comets.Count != before.Length + 1)
             {
                 return "the comets entry does not read back as the comets written";
             }
@@ -1737,8 +1748,10 @@ namespace TerraformingReloaded.Comets
                     && Same(new[] { back.MineralKg, back.AirKgPerKg, back.ShowMoles, back.ImpactX, back.ImpactY, back.ImpactZ, back.TravelX, back.TravelY, back.TravelZ, back.FallSeconds },
                         new[] { was.MineralKg, was.AirKgPerKg, was.ShowMoles, was.ImpactX, was.ImpactY, was.ImpactZ, was.TravelX, was.TravelY, was.TravelZ, was.FallSeconds })
                     && back.Seed == was.Seed && !back.OnClock && back.Burn.DishId == was.Burn.DishId
-                    && Same(new[] { back.Burn.PadX, back.Burn.PadZ, back.Burn.Radius, back.Burn.Backward, back.Burn.Right, back.Burn.Spent, back.Burn.FuelLeft, back.Burn.LeadDegrees, back.Burn.BurnSeconds },
-                        new[] { was.Burn.PadX, was.Burn.PadZ, was.Burn.Radius, was.Burn.Backward, was.Burn.Right, was.Burn.Spent, was.Burn.FuelLeft, was.Burn.LeadDegrees, was.Burn.BurnSeconds });
+                    && Same(new[] { back.Burn.DishX, back.Burn.DishZ, back.Burn.MapHalf, back.Burn.Extent, back.Burn.Backward, back.Burn.Right, back.Burn.CommitX, back.Burn.CommitZ,
+                            back.Burn.CommitClock, back.Burn.CommitSimulationTime, back.Burn.ThrowEast, back.Burn.ThrowNorth, back.Burn.Spent, back.Burn.FuelLeft, back.Burn.BurnSeconds },
+                        new[] { was.Burn.DishX, was.Burn.DishZ, was.Burn.MapHalf, was.Burn.Extent, was.Burn.Backward, was.Burn.Right, was.Burn.CommitX, was.Burn.CommitZ,
+                            was.Burn.CommitClock, was.Burn.CommitSimulationTime, was.Burn.ThrowEast, was.Burn.ThrowNorth, was.Burn.Spent, was.Burn.FuelLeft, was.Burn.BurnSeconds });
                 for (int j = 0; same && j < was.Gases.Length; j++)
                 {
                     same = back.Gases[j] == was.Gases[j];
@@ -1795,23 +1808,42 @@ namespace TerraformingReloaded.Comets
                 }
             }
 
-            // The burn comes back off the clock where it stood, and once back on it stands where it did at the save,
-            // whenever that is; the dish keeps its order.
-            CometBurn burnBack = read.Burns?.Count == 1 ? CometBurn.FromRecord(read.Burns[0], out _) : null;
-            if (burnBack == null || burnBack.OnClock || burnBack.CometId != burn.CometId || burnBack.DishId != burn.DishId
-                || !Same(new[] { burnBack.Throttle, burnBack.Orientation, burnBack.PadX, burnBack.PadY, burnBack.PadZ, burnBack.Backward, burnBack.Right, burnBack.Spent, burnBack.BurnSeconds, burnBack.MarkSeconds },
-                    new[] { burn.Throttle, burn.Orientation, burn.PadX, burn.PadY, burn.PadZ, burn.Backward, burn.Right, burn.Spent, burn.BurnSeconds, burn.SegmentSecondsAt(saved) }))
+            // Each burn comes back off the clock where it stood, and once back on it stands where it did at the save,
+            // whenever that is, committed or not; the dish keeps its order.
+            if (read.Burns?.Count != 2)
             {
-                return "a burn under way does not read back from the save as it stood";
+                return "the burns under way do not read back from the save";
             }
-            BurnState atSaveBurn = burn.At(parked, saved);
-            foreach (double later in new[] { 0.0, saved, 98765.4321 })
+            foreach (var (was, comet, record) in new[] { (burn, parked, read.Burns[0]), (thrown, parkedToo, read.Burns[1]) })
             {
-                BurnState atLoadBurn = burnBack.BackOnClock(later).At(parked, later);
-                if (!Same(new[] { atLoadBurn.Backward, atLoadBurn.Right, atLoadBurn.Spent, atLoadBurn.FuelLeft, atLoadBurn.Seconds }, new[] { atSaveBurn.Backward, atSaveBurn.Right, atSaveBurn.Spent, atSaveBurn.FuelLeft, atSaveBurn.Seconds }))
+                CometBurn back = CometBurn.FromRecord(record, out string refused);
+                if (back == null || back.OnClock || back.CometId != was.CometId || back.DishId != was.DishId || back.Committed != was.Committed
+                    || !Same(new[] { back.Throttle, back.Orientation, back.DishX, back.DishY, back.DishZ, back.Track, back.Backward, back.Right, back.ThrowEast, back.ThrowNorth, back.Spent, back.BurnSeconds, back.MarkSeconds },
+                        new[] { was.Throttle, was.Orientation, was.DishX, was.DishY, was.DishZ, was.Track, was.Backward, was.Right, was.ThrowEast, was.ThrowNorth, was.Spent, was.BurnSeconds, was.SegmentSecondsAt(saved) })
+                    || (was.Committed && !Same(new[] { back.CommitX, back.CommitZ, back.CommitClock, back.CommitSimulationTime }, new[] { was.CommitX, was.CommitZ, was.CommitClock, was.CommitSimulationTime })))
                 {
-                    return string.Format(CultureInfo.InvariantCulture, "a burn saved at backward {0:R} m/s is back at {1:R} when its load puts it on the clock at {2}", atSaveBurn.Backward, atLoadBurn.Backward, later);
+                    return "a burn under way does not read back from the save as it stood" + (refused != null ? ": it has " + refused : "");
                 }
+                BurnState atSaveBurn = was.At(comet, saved, 400.0, 108.5);
+                foreach (double later in new[] { 0.0, saved, 98765.4321 })
+                {
+                    BurnState atLoadBurn = back.BackOnClock(later).At(comet, later, 400.0, 108.5);
+                    if (!Same(new[] { atLoadBurn.Backward, atLoadBurn.Right, atLoadBurn.Spent, atLoadBurn.FuelLeft, atLoadBurn.Seconds, atLoadBurn.ThrowEast, atLoadBurn.ThrowNorth },
+                            new[] { atSaveBurn.Backward, atSaveBurn.Right, atSaveBurn.Spent, atSaveBurn.FuelLeft, atSaveBurn.Seconds, atSaveBurn.ThrowEast, atSaveBurn.ThrowNorth })
+                        || atLoadBurn.Committed != atSaveBurn.Committed)
+                    {
+                        return string.Format(CultureInfo.InvariantCulture, "a burn saved at backward {0:R} m/s, thrown {1:R} north, is back at {2:R} and {3:R} when its load puts it on the clock at {4}",
+                            atSaveBurn.Backward, atSaveBurn.ThrowNorth, atLoadBurn.Backward, atLoadBurn.ThrowNorth, later);
+                    }
+                }
+            }
+            // A version 4 burn, from 0.23: at a pad, its orientation from straight back along the comet's path. It reads
+            // from that pad, the angle taken as a bearing, with no track until it goes back on the clock.
+            CometBurn earlier = CometBurn.FromRecord(new CometBurnRecord { Comet = 8, Dish = 4444L, Throttle = "0.75", Orientation = "-33.3", Pad = "100.5 300.25 -400.125",
+                Backward = "12.5", Right = "-3", Spent = "40", BurnSeconds = "2", Seconds = "1.5" }, out string oldRefused);
+            if (earlier == null || earlier.Committed || !double.IsNaN(earlier.Track) || Math.Abs(earlier.Orientation - 326.7) > 1e-9 || earlier.DishX != 100.5 || earlier.DishZ != -400.125 || earlier.ThrowEast != 0.0)
+            {
+                return "a burn from a 0.23 save does not read back from its pad, its angle as a bearing and no track" + (oldRefused != null ? ": it has " + oldRefused : "");
             }
             if (read.Dishes?.Count != 1 || read.Dishes[0].Id != 4444L || read.Dishes[0].Throttle != file.Dishes[0].Throttle || read.Dishes[0].Orientation != file.Dishes[0].Orientation)
             {

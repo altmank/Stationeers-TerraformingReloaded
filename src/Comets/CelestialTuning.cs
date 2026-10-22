@@ -71,13 +71,13 @@ namespace TerraformingReloaded.Comets
             "OrbitInclinationDegrees", "Comet orbit tilt (degrees)", "degrees", 60.0, new Range(0.0, 180.0), "%.1f",
             "Tilt of a waiting comet's orbit to the planet's equator. The more it is tilted, the further its path across the sky moves from one orbit to the next. At 60, some of its passes go straight overhead on every world, Mimas included.");
 
-        public static readonly CelestialSetting DiscRadiusMetres = new CelestialSetting(4,
-            "DiscRadiusMetres", "Landing area radius (m)", "m", 5100.0, new Range(500.0, 20000.0), "%.0f",
-            "How far from its launch pad a comet can come down. A comet straight overhead when it is brought down lands on the pad, one on the horizon half this far out, one on the far side of the planet this far out. This is for Mars and Venus; on a world whose distant ground curves away more steeply, the area is smaller to match, so a landing is always in sight.");
+        public static readonly CelestialSetting LandingExtentMetres = new CelestialSetting(4,
+            "LandingExtentMetres", "Landing area, from the middle of the map (m)", "m", 8192.0, new Range(0.0, 8192.0), "%.0f",
+            "How far from the middle of the map, east or west and north or south, a comet brought down may land: the map, and a band past its edge where nothing is built. A comet thrown further comes down on this edge. 8,192 m is where the game's own world ends: past it the game deletes everything when a world is loaded. Never less than the map itself.");
 
         public static readonly CelestialSetting EntryWindowSeconds = new CelestialSetting(5,
             "EntryWindowSeconds", "Fall to the ground (s)", "s", 50.0, new Range(1.0, 600.0), "%.0f",
-            "Seconds a comet takes from orbit to the ground once its burn has brought it down. Every player is warned as it starts to fall. 50 is how long a rocket takes to fall to Mars from the game's usual re-entry height.");
+            "Seconds a comet takes from orbit to the ground once its burn has brought it down. Every player is warned as it starts to fall. Every metre a second the engines give once the comet is coming down carries it this many metres further across the ground. 50 is how long a rocket takes to fall to Mars from the game's usual re-entry height.");
 
         public static readonly CelestialSetting CometLinkWatts = new CelestialSetting(6,
             "CometLinkWatts", "Watts a comet's engines need from a dish (W)", "W", 6000.0, new Range(1.0, 100000.0), "%.0f",
@@ -85,11 +85,11 @@ namespace TerraformingReloaded.Comets
 
         public static readonly CelestialSetting OrbitSpeed = new CelestialSetting(7,
             "OrbitSpeed", "Comet orbit speed (m/s)", "m/s", 400.0, new Range(1.0, 100000.0), "%.1f",
-            "A comet's speed in its orbit. A burn that takes all of it off drops the comet straight down. 400 m/s is the speed the game gives a rocket coming down from orbit to its pad.");
+            "A comet's speed in its orbit. Until a burn has brought the comet down, a push to the side of its path only makes it go faster, by this rule of speeds. 400 m/s is the speed the game gives a rocket coming down from orbit to its pad.");
 
         public static readonly CelestialSetting DeorbitDeltaV = new CelestialSetting(8,
             "DeorbitDeltaV", "Speed a burn must take off to bring a comet down (m/s)", "m/s", 108.5, new Range(0.1, 100000.0), "%.1f",
-            "How much speed a burn pushing back along a comet's path has to take off before the comet comes down when the burn ends. A burn that only just does lands on the far side of its orbit, at the edge of the landing area; the more it takes off past this, the nearer below it lands. 108.5 m/s is what an orbit as high as Phobos's above Mars needs.");
+            "How much speed a burn pushing back along a comet's path has to take off before the comet is coming down. A burn that only just does drops it onto the ground under it; whatever the engines give after that throws it across the ground. 108.5 m/s is what an orbit as high as Phobos's above Mars needs.");
 
         public static readonly CelestialSetting GroundZeroMetresAt1e6 = new CelestialSetting(9,
             "GroundZeroMetresAt1e6", "Ground zero at 1,000,000 mol (m)", "m", 186.0, new Range(0.0, 5000.0), "%.0f",
@@ -130,7 +130,7 @@ namespace TerraformingReloaded.Comets
         /// <summary>Every setting, in the order the config editor shows them; each one's place is its <see cref="CelestialSetting.Index"/>.</summary>
         public static readonly CelestialSetting[] All =
         {
-            CutSharePerCycle, CometSizeMultiplier, OrbitSeconds, OrbitInclinationDegrees, DiscRadiusMetres,
+            CutSharePerCycle, CometSizeMultiplier, OrbitSeconds, OrbitInclinationDegrees, LandingExtentMetres,
             EntryWindowSeconds, CometLinkWatts, OrbitSpeed, DeorbitDeltaV, GroundZeroMetresAt1e6, FireballHeatFactor,
             DebrisRadiusFactor, MaxDamagingRocks, GasArrivingShare, MineralRemovalPerKg,
             CometMassScale, MineralKgPerUnit, FuelLitresPerSecond,
@@ -212,7 +212,7 @@ namespace TerraformingReloaded.Comets
         public double SizeMultiplierAt(double planetSize) => CelestialRules.Shipped.SizeMultiplier(CometSizeMultiplier, planetSize);
         public double OrbitSeconds => this[CelestialSettings.OrbitSeconds];
         public double OrbitInclinationDegrees => this[CelestialSettings.OrbitInclinationDegrees];
-        public double DiscRadiusMetres => this[CelestialSettings.DiscRadiusMetres];
+        public double LandingExtentMetres => this[CelestialSettings.LandingExtentMetres];
         public double EntryWindowSeconds => this[CelestialSettings.EntryWindowSeconds];
         public double CometLinkWatts => this[CelestialSettings.CometLinkWatts];
         public double OrbitSpeed => this[CelestialSettings.OrbitSpeed];
@@ -226,9 +226,5 @@ namespace TerraformingReloaded.Comets
         public double CometMassScale => this[CelestialSettings.CometMassScale];
         public double MineralKgPerUnit => this[CelestialSettings.MineralKgPerUnit];
         public double FuelLitresPerSecond => this[CelestialSettings.FuelLitresPerSecond];
-
-        /// <summary>The landing disc in force on a world of this curvature and planet size (CelestialRules.DiscRadiusAt).</summary>
-        public double DiscRadiusAt(double curvature, double planetSize) =>
-            CelestialRules.Shipped.DiscRadiusAt(DiscRadiusMetres, curvature, CometSizeMultiplier, planetSize, this);
     }
 }

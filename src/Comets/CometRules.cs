@@ -20,15 +20,19 @@ namespace TerraformingReloaded.Comets
         /// <summary>Metres a second, for the sound and the wave alike.</summary>
         public const double SpeedOfSound = 340.0;
 
-        public const double SafeBaseMetres = 1500.0;
-        public const double SafeMetresPerScale = 500.0;
-
         /// <summary>
         /// How far past the drawn fireball, and past ground zero, a console comet lands from anyone, as a
         /// multiple of the larger: the fireball's boils bulge out to 0.85 R plus half a 0.55 R boil grown 1.2
         /// times, 1.18 R (<see cref="CometLook"/>), and this stands a little past them.
         /// </summary>
         public const double SafeFireballMargin = 1.25;
+
+        /// <summary>A standing player's eye above the ground, metres, for what they see over the drawn horizon.</summary>
+        public const double EyeMetres = 1.8;
+
+        /// <summary>The range= a console comet takes: 300 m to 20 km from the player.</summary>
+        public const double NearestRange = 300.0;
+        public const double FarthestRange = 20000.0;
 
         /// <summary>The wave of a comet this size, at this distance, peaks at this overpressure.</summary>
         public const double ReferenceMoles = 1e7;
@@ -99,17 +103,73 @@ namespace TerraformingReloaded.Comets
         }
 
         /// <summary>
-        /// How close to a structure or a player a console comet of this size may land, in metres, by the
-        /// world's zones: 1,500 m plus 500 m for each step of <see cref="Scale"/> (docs/COMET.md section 2's
-        /// table), and never inside <see cref="SafeFireballMargin"/> times the larger of the drawn fireball
-        /// and ground zero, so nobody is in what is drawn burning or in what the impact destroys.
+        /// How far the falling rocks reach, metres: <see cref="CelestialTuning.DebrisRadiusFactor"/> times ground zero,
+        /// where the wave falls to the 200 kPa the weakest window takes. Past it nothing breaks.
+        /// </summary>
+        public double RocksReachMetres(double moles, CelestialTuning tuning) =>
+            tuning.DebrisRadiusFactor * CelestialRules.Shipped.GroundZeroMetres(moles, tuning.GroundZeroMetresAt1e6);
+
+        /// <summary>
+        /// How close to a structure or a player a console comet of this size may land, in metres, by the world's
+        /// zones: the falling rocks' reach, where the wave falls to the weakest window's 200 kPa, so nothing breaks, no
+        /// rock comes down and no suit is damaged; and never inside <see cref="SafeFireballMargin"/> times the larger of
+        /// the drawn fireball and ground zero, so nobody is in what is drawn burning or in what the impact destroys.
         /// </summary>
         public virtual double SafeDistance(double moles, CelestialTuning tuning)
         {
-            double floor = SafeBaseMetres + SafeMetresPerScale * Scale(moles);
             double fireball = CometYield.Shipped.For(moles, tuning).FireballMetres;
             double groundZero = CelestialRules.Shipped.GroundZeroMetres(moles, tuning.GroundZeroMetresAt1e6);
-            return Math.Max(floor, SafeFireballMargin * Math.Max(fireball, groundZero));
+            return Math.Max(RocksReachMetres(moles, tuning), SafeFireballMargin * Math.Max(fireball, groundZero));
+        }
+
+        /// <summary>
+        /// How far a standing player sees the top of something this many metres high above the drawn ground, on a
+        /// world drawn with this curvature: the terrain shader lowers ground by 0.001 x ((d - 144) x curvature)^2
+        /// (<see cref="CometGround"/>), so with k = 0.001 x curvature^2, out to 144 + sqrt(eye / k) + sqrt(height / k).
+        /// A world drawn flat sees everything.
+        /// </summary>
+        public virtual double SeenMetres(double heightMetres, double curvature)
+        {
+            if (!(curvature > 0.0))
+            {
+                return double.PositiveInfinity;
+            }
+            double k = 0.001 * curvature * curvature;
+            return CometGround.CurveStartMetres + Math.Sqrt(EyeMetres / k) + Math.Sqrt(Math.Max(0.0, heightMetres) / k);
+        }
+
+        /// <summary>How far a console comet's fireball is seen above the drawn horizon from where it was called: its top, the fireball's largest radius.</summary>
+        public double FireballSeenMetres(double moles, CelestialTuning tuning, double curvature) =>
+            SeenMetres(CometYield.Shipped.For(moles, tuning).FireballMetres, curvature);
+
+        /// <summary>
+        /// Where a console comet comes down from the player, before anything is in its way: <paramref name="asked"/>
+        /// (range=) or the safe distance, held to the safe distance and to where its fireball is seen. A preview with a
+        /// range= lands there as asked, with nothing held: nothing it does reaches anything. Where the safe distance
+        /// is past what is seen, safety wins and the comet lands out of sight.
+        /// </summary>
+        public virtual ConsoleRange RangeFor(double? asked, bool preview, double safe, double seen)
+        {
+            if (preview && asked.HasValue)
+            {
+                return new ConsoleRange(Math.Max(NearestRange, Math.Min(FarthestRange, asked.Value)), false, RangeNote.None);
+            }
+            double first = Math.Max(asked ?? safe, safe);
+            RangeNote note = asked.HasValue && asked.Value < safe ? RangeNote.InsideSafe : RangeNote.None;
+            if (first > seen)
+            {
+                if (safe <= seen)
+                {
+                    first = seen;
+                    note = RangeNote.PastSight;
+                }
+                else
+                {
+                    first = safe;
+                    note = RangeNote.OutOfSight;
+                }
+            }
+            return new ConsoleRange(first, true, note);
         }
 
         /// <summary>
@@ -269,51 +329,40 @@ namespace TerraformingReloaded.Comets
                 }
             }
 
-            // Section 3's table: the safe distance, the peak there, and the weakest and strongest
-            // limits (kPa) that break and hold there. 0 is "nothing breaks". From about 2e7 mol up the
-            // drawn fireball, not the log scale, sets the safe distance.
+            // Section 2's table: the safe distance is the falling rocks' reach, where the wave falls to the
+            // weakest window's 200 kPa, so at it nothing breaks; it stops growing with the wave at 1e9 mol.
             CelestialTuning zones = CelestialTuning.Defaults;
-            (double Moles, double Safe, double Peak, double Breaks, double Holds)[] table =
+            (double Moles, double Safe)[] table =
             {
-                (1e4, 1750.0, double.NaN, 0.0, 200.0),
-                (1e5, 2000.0, 19.0, 0.0, 200.0),
-                (1e6, 2250.0, 68.0, 0.0, 200.0),
-                (1e7, 2500.0, 256.0, 200.0, 300.0),
-                (1e8, 4929.0, 306.0, 300.0, 350.0),
-                (1e9, 12382.0, 225.0, 200.0, 300.0),
-                (1e12, 12382.0, 225.0, 200.0, 300.0),
+                (1e4, 283.3), (1e5, 610.4), (1e6, 1315.0), (1e7, 2833.1), (1e8, 6103.8), (1e9, 13150.2), (1e12, 13150.2),
             };
-            foreach (var (moles, safe, peak, breaks, holds) in table)
+            foreach (var (moles, safe) in table)
             {
                 double distance = rules.SafeDistance(moles, zones);
-                if (Math.Abs(distance - safe) > (moles > 1e7 ? 1.0 : 1e-9))
+                if (Math.Abs(distance - safe) > 0.1)
                 {
-                    return string.Format(c, "a comet of {0:0.#E+0} mol must land {1} m from anyone, expected {2} m", moles, distance, safe);
+                    return string.Format(c, "a comet of {0:0.#E+0} mol must land {1:0.#} m from anyone, expected {2} m", moles, distance, safe);
                 }
                 double at = rules.PeakKPa(moles, distance);
-                if (!double.IsNaN(peak) && Math.Abs(at - peak) > 0.5)
+                if (rules.Breaks(at, ThrownHardKPa) || at < 0.99 * ThrownHardKPa)
                 {
-                    return string.Format(c, "a comet of {0:0.#E+0} mol peaks at {1:0.###} kPa at {2} m, expected {3} kPa", moles, at, distance, peak);
-                }
-                if (breaks > 0.0 && !rules.Breaks(at, breaks))
-                {
-                    return string.Format(c, "a comet of {0:0.#E+0} mol does not break a {1} kPa structure at {2} m", moles, breaks, distance);
-                }
-                if (rules.Breaks(at, holds))
-                {
-                    return string.Format(c, "a comet of {0:0.#E+0} mol breaks a {1} kPa structure at {2} m, which must hold", moles, holds, distance);
+                    return string.Format(c, "a comet of {0:0.#E+0} mol peaks at {1:0.###} kPa at its safe distance of {2:0.#} m: windows break there, or it is not where they would", moles, at, distance);
                 }
             }
-            // Nobody stands in what is drawn burning or in what the impact destroys, whatever the world's zones.
+            // Nobody stands in what is drawn burning, in what the impact destroys or under its rocks, whatever the
+            // world's zones: with the heat reaching five times the fireball the margin past the fireball decides,
+            // with the rocks at ground zero the margin past ground zero.
             CelestialTuning widest = zones
                 .With(CelestialSettings.GroundZeroMetresAt1e6, CelestialSettings.GroundZeroMetresAt1e6.Range.Max)
                 .With(CelestialSettings.FireballHeatFactor, CelestialSettings.FireballHeatFactor.Range.Max);
+            CelestialTuning hot = zones.With(CelestialSettings.FireballHeatFactor, CelestialSettings.FireballHeatFactor.Range.Max);
+            CelestialTuning narrow = zones.With(CelestialSettings.DebrisRadiusFactor, CelestialSettings.DebrisRadiusFactor.Range.Min);
             double outline = CometLook.ShippedDrawnFireballShare;
             if (!(SafeFireballMargin > outline))
             {
                 return string.Format(c, "the safe distance stands {0} times the fireball out, inside its drawn fire at {1:0.###}", SafeFireballMargin, outline);
             }
-            foreach (CelestialTuning t in new[] { zones, widest })
+            foreach (CelestialTuning t in new[] { zones, widest, hot, narrow })
             {
                 double last = 0.0;
                 for (double moles = 1.0; moles <= 1e12; moles *= 2.0)
@@ -321,16 +370,55 @@ namespace TerraformingReloaded.Comets
                     double distance = rules.SafeDistance(moles, t);
                     double fireball = CometYield.Shipped.For(moles, t).FireballMetres;
                     double groundZero = CelestialRules.Shipped.GroundZeroMetres(moles, t.GroundZeroMetresAt1e6);
-                    if (distance < SafeFireballMargin * fireball - 1e-6 || distance < SafeFireballMargin * groundZero - 1e-6 || distance < SafeBaseMetres + SafeMetresPerScale * rules.Scale(moles) - 1e-6)
+                    double rocks = rules.RocksReachMetres(moles, t);
+                    double asks = Math.Max(rocks, SafeFireballMargin * Math.Max(fireball, groundZero));
+                    if (distance < SafeFireballMargin * fireball - 1e-6 || distance < SafeFireballMargin * groundZero - 1e-6 || distance < rocks - 1e-6)
                     {
-                        return string.Format(c, "a comet of {0:0.#E+0} mol lands {1:N0} m from anyone, inside {2} times its fireball ({3:N0} m) or its ground zero ({4:N0} m), or short of section 2's table",
-                            moles, distance, SafeFireballMargin, fireball, groundZero);
+                        return string.Format(c, "a comet of {0:0.#E+0} mol lands {1:N0} m from anyone, inside {2} times its fireball ({3:N0} m) or its ground zero ({4:N0} m), or under its falling rocks ({5:N0} m)",
+                            moles, distance, SafeFireballMargin, fireball, groundZero, rocks);
+                    }
+                    if (distance > asks + 1e-6)
+                    {
+                        return string.Format(c, "a comet of {0:0.#E+0} mol lands {1:N0} m from anyone, further than its falling rocks and fireball ask ({2:N0} m)", moles, distance, asks);
                     }
                     if (distance < last - 1e-6 || rules.Breaks(rules.PeakKPa(moles, distance), 8000.0))
                     {
                         return string.Format(c, "a comet of {0:0.#E+0} mol: the safe distance {1:N0} m shrinks with the size, or a reinforced window breaks there", moles, distance);
                     }
                     last = distance;
+                }
+            }
+
+            // Sight: a 1e5 comet's fireball over Mars's drawn ground is seen out to 1,949 m; further on a world drawn
+            // flatter, nearer on one drawn more curved, and everywhere on one drawn flat.
+            double seenMars = rules.FireballSeenMetres(1e5, zones, 0.3);
+            if (Math.Abs(seenMars - 1949.0) > 2.0 || !(rules.FireballSeenMetres(1e5, zones, 0.25) > seenMars) || !(rules.FireballSeenMetres(1e5, zones, 0.5) < seenMars)
+                || !double.IsPositiveInfinity(rules.SeenMetres(10.0, 0.0)) || Math.Abs(rules.SeenMetres(0.0, 0.3) - (CometGround.CurveStartMetres + Math.Sqrt(EyeMetres / 9e-5))) > 1e-9)
+            {
+                return string.Format(c, "a 1e5 comet's fireball is seen out to {0:0.#} m on Mars, expected 1,949 m, or sight does not shrink as the world is drawn more curved", seenMars);
+            }
+            // Where a console comet lands from the player: range= held to the safe distance and to sight, safety first;
+            // a preview where it is asked.
+            (double? Asked, bool Preview, double Safe, double Seen, double Range, bool Search, RangeNote Note)[] ranges =
+            {
+                (null, false, 2833.0, 4463.0, 2833.0, true, RangeNote.None),
+                (4000.0, false, 2833.0, 4463.0, 4000.0, true, RangeNote.None),
+                (500.0, false, 2833.0, 4463.0, 2833.0, true, RangeNote.InsideSafe),
+                (6000.0, false, 2833.0, 4463.0, 4463.0, true, RangeNote.PastSight),
+                (null, false, 2833.0, 2736.0, 2833.0, true, RangeNote.OutOfSight),
+                (500.0, false, 2833.0, 2736.0, 2833.0, true, RangeNote.OutOfSight),
+                (500.0, true, 2833.0, 4463.0, 500.0, false, RangeNote.None),
+                (15000.0, true, 2833.0, 4463.0, 15000.0, false, RangeNote.None),
+                (null, true, 2833.0, 4463.0, 2833.0, true, RangeNote.None),
+            };
+            foreach (var r in ranges)
+            {
+                ConsoleRange got = rules.RangeFor(r.Asked, r.Preview, r.Safe, r.Seen);
+                if (Math.Abs(got.Metres - r.Range) > 1e-9 || got.Search != r.Search || got.Note != r.Note)
+                {
+                    return string.Format(c, "a console comet{0} with range={1}, safe at {2} m and seen to {3} m, lands at {4} m ({5}, {6}); expected {7} m ({8}, {9})",
+                        r.Preview ? " preview" : "", r.Asked.HasValue ? r.Asked.Value.ToString(c) : "none", r.Safe, r.Seen, got.Metres, got.Search ? "held clear" : "as asked", got.Note, r.Range,
+                        r.Search ? "held clear" : "as asked", r.Note);
                 }
             }
             if (Math.Abs(rules.PeakKPa(1e7, 4000.0) * 4.0 - rules.PeakKPa(1e7, 2000.0)) > 1e-9)
@@ -443,6 +531,40 @@ namespace TerraformingReloaded.Comets
                 }
             }
             return null;
+        }
+
+        /// <summary>
+        /// Where a console comet is to come down from the player (<see cref="RangeFor"/>): the metres to start from,
+        /// whether it is held clear of every structure and player by the safe distance from there out, and what the
+        /// reply says about it. A plain struct: net472 has no IsExternalInit.
+        /// </summary>
+        public readonly struct ConsoleRange
+        {
+            public readonly double Metres;
+            public readonly bool Search;
+            public readonly RangeNote Note;
+
+            public ConsoleRange(double metres, bool search, RangeNote note)
+            {
+                Metres = metres;
+                Search = search;
+                Note = note;
+            }
+        }
+
+        /// <summary>What a console comet's reply says about where it comes down.</summary>
+        public enum RangeNote
+        {
+            None,
+
+            /// <summary>range= was nearer than is safe: it comes down at the safe distance.</summary>
+            InsideSafe,
+
+            /// <summary>range= was past where its fireball is seen: it comes in to there.</summary>
+            PastSight,
+
+            /// <summary>It must land further than its fireball is seen: only its cloud shows.</summary>
+            OutOfSight,
         }
 
         /// <summary>What the wave does to one player. A plain struct: net472 has no IsExternalInit.</summary>
