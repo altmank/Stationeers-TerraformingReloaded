@@ -2,7 +2,7 @@
 <ModMetadata xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <Name>Terraforming Reloaded</Name>
   <Author>XCeled</Author>
-  <Version>0.22.6</Version>
+  <Version>0.23.0</Version>
   <Description>[h1]Terraform the planet[/h1]
 In the base game the planet's air never runs out: gas you vent outside vanishes, and gas your base pulls in comes from nowhere. With this mod the planet holds a fixed amount of air. Add or remove enough of the right gases and the outside pressure, temperature, sky and weather change, and stay changed in your save.
 

@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.23.0 (prototype)
+
+**Bringing a comet down has changed: aiming with a rocket's payload bay and the Deorbit action are gone.** A comet
+waiting in orbit is now brought down from the ground, by a Satellite Dish and a chip (below). A rocket built to aim
+and bring down comets does nothing for them any more; build a dish instead. Comets already in orbit stay there and
+come down the new way. Nothing else in a save or a config needs changing: the setting `CorrectionMetresPerDeltaV`
+is gone, and a world that recorded it ignores it.
+
+- **A dish holds a radio link with a comet.** Point a Medium or Large Satellite Dish at a comet in orbit, its power
+  setting high enough, and it holds a link: the watts reaching the comet, the dish's setting times how well it is
+  pointed (the game's own rule for reaching a trader), must be at least 6,000 W. At full power a Medium dish has to
+  point within about 7 degrees of the comet and a Large one within about 22; a Small dish cannot reach it. The link
+  drops when the comet sets, when the dish loses power, or when it points away.
+- **A chip runs the comet's engines through the dish.** Write **Throttle** (0 to 100) and **Orientation** (degrees:
+  0 pushes straight back along the comet's path, positive turns the push to the right of its travel) to the dish.
+  The engines burn only while a dish holds the link, and the dish draws its whole power setting while they do. The
+  dish reads out the comet it is linked with (CelestialHash), whether enough watts reach it (Ratio, 1 or more), how
+  far the burn has gone toward bringing the comet down (Progress), and the comet's Fuel, Mass and Thrust. The Ground
+  Telescope reads its orbit as before.
+- **How a burn brings it down.** Pushing back slows the comet. Once a burn has taken enough speed off (108.5 m/s,
+  Progress 1), the comet comes down when the burn ends: a burn that only just does lands far ahead along its path,
+  out at the edge of the landing area, and a longer one lands nearer below where it was. Pushing to one side moves
+  the landing that way. When you start picks which part of the ground it passes over. A burn that ends short of
+  Progress 1 leaves the comet in orbit, with the fuel it burnt gone, to try again on a later pass. Every player is
+  warned as it starts to fall, 50 seconds before it lands, as before, and nothing keeps it off a base.
+- **The Map motherboard shows where it would come down,** moving as the burn goes on, and before a burn the point
+  under the comet. It is a guide: the comet lands where the burn really ends.
+- **Heavy comets need more engines.** A comet is above the horizon for at most about three minutes a pass, and the
+  engines Rigged on it set how fast a burn goes: an 18 t comet with two engines needs about a minute of burn to come
+  down at all (calculated, not measured).
+- **Multiplayer:** any player's dish can command the comet; the host runs the burn, and every player sees the same
+  burn and the same landing on their Map motherboard.
+- **A save during a burn** carries on from where it was saved once the comet is back in the sky, with each dish's
+  Throttle and Orientation kept.
+- **New debug command for the host:** `terraform comet down <id> [<backward m/s> [<sideways m/s>]]` brings a comet in
+  orbit down as a dish's burn of that much, ending now, would bring it, spending the fuel that burn takes. With no
+  speed given it comes straight down.
+- **New settings** in `Celestial terraforming`, per world: `CometLinkWatts` (6,000 W, the watts a dish must put on a
+  comet), `OrbitSpeed` (400 m/s, what a burn takes off to drop a comet straight down) and `DeorbitDeltaV`
+  (108.5 m/s, what a burn must take off before the comet comes down at all).
+
 ## 0.22.6 (prototype)
 
 - **A comet's fireball looks like fire.** In 0.22 it was a smooth orange disc ringed with smaller orange discs,
