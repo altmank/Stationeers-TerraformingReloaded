@@ -21,11 +21,15 @@ and not finished. Turn them on with `terraform set CometsEnabled on`.
   with a Rocket Miner, **Rig** it by deploying Pumped Gas engine kits from a Payload Delivery Container, **Fuel** it
   from your rocket's tanks, then **Launch** it toward the planet. Send it short of fuel and it stops where it runs
   dry.
-- **In orbit it is in the sky.** It crosses the sky like a moon. The Ground Telescope can track it, the Celestial
-  Scanner names it, and the Map motherboard shows where it is aimed and where it would land.
-- **Bring it down.** A rocket at the planet's orbit aims it with its payload bay's PositionX and PositionZ, then
-  **Deorbit** fires the burn. Every player gets a console warning with the time and direction, and it lands 50
-  seconds later. Nothing keeps it away from your base.
+- **In orbit it is in the sky.** It crosses the sky like a moon. The Ground Telescope can track it and the
+  Celestial Scanner names it.
+- **Bring it down from the ground.** A Medium or Large Satellite Dish pointed at the comet, with enough power,
+  holds a radio link with it. While it does, logic on the dish runs the comet's engines: **Throttle** (0 to 100)
+  and **Orientation** (0 pushes straight back along its path, positive to the right of its travel). A burn that
+  slows the comet enough brings it down when it ends: a short burn lands far ahead, a long one nearer below, and
+  pushing to one side moves the landing that way. The Map motherboard shows where it would land. A burn too short
+  leaves the comet in orbit with less fuel. Every player gets a console warning with the time and direction, and it
+  lands 50 seconds later. Nothing keeps it away from your base.
 - **Ice comets add gas to the planet. Mineral comets blast air away.**
 - **The impact is dangerous.** Everything at ground zero is destroyed. The fireball burns structures and anyone
   outdoors. Rocks fall further out. Then the pressure wave breaks what it is strong enough to break.

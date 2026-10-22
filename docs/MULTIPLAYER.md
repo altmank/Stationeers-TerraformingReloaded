@@ -91,11 +91,16 @@ Nothing they see is wrong in the host's simulation, and nothing they do can chan
   `terraform comet list`. About 150 bytes a comet of one gas on a three-hop route. The list carries its own
   layout byte: 1 for 0.18.0, 2 for 0.19.0, which adds each comet's kind, ore and Cut cycles, 3 for 0.20.0,
   which adds after the comets the target of every payload bay on a rocket at Entry (its PositionX and
-  PositionZ, 16 bytes a bay), which the game itself neither saves nor sends, and 4 from 0.21.0, in which a
+  PositionZ, 16 bytes a bay), which the game itself neither saves nor sends, 4 for 0.21.0 to 0.22.6, in which a
   bay's target may be NaN (a bay aiming untracked) and after the targets come the comets brought down and still
-  falling: each comet's id, kind, size, where it lands and its fall on the shared clock, 61 bytes a fall. A
-  reader that does not know the byte ignores the list. While a rocket action changes a comet every tick (Cut, Fuel, Burn), or a chip moves
-  a bay's target, the host sends the list at most every 2 s.
+  falling: each comet's id, kind, size, where it lands and its fall on the shared clock, 61 bytes a fall, and 5
+  from 0.23.0 (ground fire control): each comet ends with the fuel its burns at Entry have spent; in place of the
+  bays' targets, every Satellite dish holding a link with a parked comet (the dish, the comet, its Throttle and
+  Orientation, the pad nearest it, 52 bytes a link); after the falls, every burn under way (the comet, the
+  commanding dish, its throttle and orientation, the pad, what the burn had given and spent when its segment
+  began, and when that went on the shared clock, 108 bytes a burn). A reader that does not know the byte ignores
+  the list. A burn starting, taking a new segment or ending sends the list at once; while a rocket action changes
+  a comet every tick (Cut, Fuel, Burn), or a dish's link changes, the host sends the list at most every 2 s.
 - **Whether comets are on.** Last, one byte: the host's `CometsEnabled` for its world. A joining player's game
   shows and offers comets only once the host's planet has arrived with it on; its own config never turns them
   on. Layout 8, 0.22.5 on.
@@ -104,10 +109,11 @@ Nothing they see is wrong in the host's simulation, and nothing they do can chan
   id, the world and the host's Celestial terraforming settings, and the game places every body by the sky's
   clock, which it sends in every state update. So the comet is in the same place on every machine and
   nothing is sent while it orbits. A Ground Telescope works its lock out on every machine, as it does for the
-  game's own bodies; its logic values, and the payload bay's comet readouts, are read on the host, where
-  logic runs. The Map motherboard's two icons and the glow in the sky are drawn by each player's game from
-  its own copy of the comets and the bays' targets.
-- **A comet brought down falls the same on every machine.** The host's burn takes the comet off the list and puts
+  game's own bodies; its logic values, and a Satellite dish's comet readouts and orders, are read and written
+  on the host, where logic runs, and only the host judges a dish's link and runs a burn. The Map motherboard's
+  icon for each link and the glow in the sky are drawn by each player's game from its own copy of the comets,
+  the links and the burns, by the same rule on the shared clock.
+- **A comet brought down falls the same on every machine.** The host's burn, as it ends, takes the comet off the list and puts
   its fall on it, sent at once; each machine warns its own player from its own copy, with that player's own
   distance, on its own console, once, and again after a load. The impact is the comet event above, sent the same
   way. Only the host changes the planet's air at the end of the fall; the joining players get the new air with
