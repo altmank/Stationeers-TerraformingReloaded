@@ -672,11 +672,14 @@ namespace TerraformingReloaded.CometShot
 
         /// <summary>
         /// For a view from -Near metres. The console lands a comet no nearer anyone than its safe
-        /// distance, along the view of the camera it is aimed from, which is this one. Farther than
-        /// that, the command is given range=; nearer, the camera stands back along its view for the
-        /// command by the difference, so the comet lands -Near metres in front of where the camera
-        /// stands for the pictures, on ground whose terrain is already built around it. The impact's
-        /// own log line gives the distance it came down at.
+        /// distance and, where it can, no further than its fireball is seen, along the view of the
+        /// camera it is aimed from, which is this one; a preview lands at range= as asked. A preview, and
+        /// a comet between its safe distance and its sight, is given range=; a comet past its sight is
+        /// given range= its sight and the camera stands forward by the rest for the command; nearer than the
+        /// safe distance, the camera stands back along its view for the command by the difference. So
+        /// the comet lands -Near metres in front of where the camera stands for the pictures, on ground
+        /// whose terrain is already built around it. The impact's own log line gives the distance it
+        /// came down at.
         /// </summary>
         private string[] Near(string[] args)
         {
@@ -686,14 +689,31 @@ namespace TerraformingReloaded.CometShot
                 throw new InvalidOperationException("-Near and range= both say where the comet lands; give one of them");
             }
             double moles = double.Parse(args[1], NumberStyles.Float, c);
-            double safe = TerraformingReloaded.Comets.CometRules.Shipped.SafeDistance(moles, TerraformingReloaded.Effective.Celestial);
-            if (_near >= safe)
-            {
-                Logger.LogInfo(string.Format(c, "CometShot: near {0:N0} m is no nearer than the safe distance, {1:N0} m, so the command is given range=", _near, safe));
-                return args.Concat(new[] { "range=" + _near.ToString("0", c) }).ToArray();
-            }
+            TerraformingReloaded.Comets.CometRules rules = TerraformingReloaded.Comets.CometRules.Shipped;
+            double safe = rules.SafeDistance(moles, TerraformingReloaded.Effective.Celestial);
+            double curvature = WorldSetting.Current?.Data?.TerrainSettings?.Curvature?.Value ?? 0f;
+            double seen = rules.FireballSeenMetres(moles, TerraformingReloaded.Effective.Celestial, curvature);
+            bool preview = args.Any(a => a.Equals("preview", StringComparison.OrdinalIgnoreCase));
             Vector3 view = _look * Vector3.forward;
             Vector3 flat = new Vector3(view.x, 0f, view.z).normalized;
+            if (preview && _near >= TerraformingReloaded.Comets.CometRules.NearestRange && _near <= TerraformingReloaded.Comets.CometRules.FarthestRange)
+            {
+                Logger.LogInfo(string.Format(c, "CometShot: a preview lands at range= as asked, so the command is given range={0:0}", _near));
+                return args.Concat(new[] { "range=" + _near.ToString("0", c) }).ToArray();
+            }
+            if (_near >= safe && _near <= seen)
+            {
+                Logger.LogInfo(string.Format(c, "CometShot: near {0:N0} m is between the safe distance, {1:N0} m, and where its fireball is seen, {2:N0} m, so the command is given range=", _near, safe, seen));
+                return args.Concat(new[] { "range=" + _near.ToString("0", c) }).ToArray();
+            }
+            if (_near > seen && seen >= safe)
+            {
+                float rest = (float)(_near - Math.Floor(seen));
+                _camera.transform.position = _eye + flat * rest;
+                Logger.LogInfo(string.Format(c, "CometShot: near {0:N0} m is past where its fireball is seen, {1:N0} m, so the command is given range= that and the camera stands {2:N0} m forward along its view for it",
+                    _near, seen, rest));
+                return args.Concat(new[] { "range=" + Math.Floor(seen).ToString("0", c) }).ToArray();
+            }
             float back = (float)safe - _near;
             _camera.transform.position = _eye - flat * back;
             Logger.LogInfo(string.Format(c, "CometShot: near {0:N0} m is inside the safe distance, {1:N0} m, so the camera stands {2:N0} m back along its view for the command",
