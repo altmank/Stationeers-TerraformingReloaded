@@ -39,7 +39,7 @@ namespace TerraformingReloaded.CometShot
     ///     whole stack is rendered, into a target cleared first.
     /// Does nothing unless TR_COMETSHOT_ARGS is set.
     /// </summary>
-    [BepInPlugin("xceled.stationeers.terraformingreloaded.cometshot", "TR CometShot", "0.0.4")]
+    [BepInPlugin("xceled.stationeers.terraformingreloaded.cometshot", "TR CometShot", "0.0.5")]
     public class CometShot : BaseUnityPlugin
     {
         /// <summary>The density the game counts as solid ground (127 / 255).</summary>
@@ -82,6 +82,8 @@ namespace TerraformingReloaded.CometShot
         private RenderTexture _target;
         private Texture2D _readback;
         private int _shot;
+        private float _cometsAsked = -1f;
+        private float _savedAt = -1f;
 
         private void Awake()
         {
@@ -205,12 +207,25 @@ namespace TerraformingReloaded.CometShot
                         if (TerrainReady())
                         {
                             Probe();
+                            _stage = 5;
+                            _stageStart = Time.realtimeSinceStartup;
+                        }
+                        break;
+                    case 5:
+                        if (CometsOn())
+                        {
                             _stage = 2;
                         }
                         break;
                     case 2:
-                        // Comets are experimental and off by default: this world turns them on first.
-                        Logger.LogInfo("CometShot: comets on: " + Util.Commands.CommandLine.CommandsMap["terraform"].Execute(new[] { "set", "CometsEnabled", "true" }));
+                        if (!CometsAreOn())
+                        {
+                            Logger.LogError("CometShot: comets on FAIL | this world " + (Effective.CometsEnabled ? "on" : "OFF") + ", gate " + (Patching.Gate.CometsEnabled() ? "open" : "SHUT")
+                                + " | " + Patching.Gate.Describe() + " | no comet fired, so no picture would show one");
+                            Finish("comets are off for this world, so no comet was fired");
+                            break;
+                        }
+                        Logger.LogInfo("CometShot: comets on PASS | this world on, gate open | " + Patching.Gate.Describe());
                         string[] args = _command.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Prepend("comet").ToArray();
                         if (_near > 0f)
                         {
@@ -221,6 +236,12 @@ namespace TerraformingReloaded.CometShot
                         // Back where it stands for the pictures, before the next frame draws it.
                         _camera.transform.position = _eye;
                         Logger.LogInfo("CometShot: reply: " + reply);
+                        if (reply == null || !reply.StartsWith("Comet inbound", StringComparison.Ordinal))
+                        {
+                            Logger.LogError("CometShot: fired FAIL | the console sent no comet: " + reply);
+                            Finish("the console sent no comet: " + reply);
+                            break;
+                        }
                         _fired = Time.time;
                         _stage = 3;
                         break;
@@ -229,13 +250,13 @@ namespace TerraformingReloaded.CometShot
             catch (Exception e)
             {
                 Logger.LogError("CometShot: failed: " + e);
-                Finish();
+                Finish(e.GetType().Name + ": " + e.Message);
             }
         }
 
         private void LateUpdate()
         {
-            if (_stage < 2 || _stage > 4)
+            if (_stage < 2 || _stage > 5)
             {
                 return;
             }
@@ -261,8 +282,45 @@ namespace TerraformingReloaded.CometShot
             catch (Exception e)
             {
                 Logger.LogError("CometShot: failed: " + e);
-                Finish();
+                Finish(e.GetType().Name + ": " + e.Message);
             }
+        }
+
+        // ------------------------------------------------------------ comets on
+
+        private static bool CometsAreOn() => Effective.CometsEnabled && Patching.Gate.CometsEnabled();
+
+        /// <summary>
+        /// Comets are experimental and off in every world until 'terraform set CometsEnabled true', and the
+        /// mod records that in the world's save folder, so it refuses on a world that has none ("This world
+        /// has not been saved yet"). run.ps1 starts a named world (-file start), whose folder the game makes
+        /// at once, as tools/LiveCheck's comet scenarios start theirs. Should the refusal come anyway, the
+        /// world is saved with 'file save', into the run's own saves under the game folder (the machine's
+        /// setting.xml is moved aside for the run), and the setting asked for again every two seconds. True
+        /// once comets are on, or once a minute has gone by without, for the check before firing to judge.
+        /// </summary>
+        private bool CometsOn()
+        {
+            float now = Time.realtimeSinceStartup;
+            if (CometsAreOn() || now - _stageStart >= 60f)
+            {
+                return true;
+            }
+            if (_cometsAsked >= 0f && now - _cometsAsked < 2f)
+            {
+                return false;
+            }
+            _cometsAsked = now;
+            string reply = Util.Commands.CommandLine.CommandsMap["terraform"].Execute(new[] { "set", "CometsEnabled", "true" }) ?? "(no reply)";
+            Logger.LogInfo("CometShot: comets on" + (_savedAt >= 0f ? ", after the save: " : ": ") + reply.Replace(Environment.NewLine, " | "));
+            if (!Effective.CometsEnabled && _savedAt < 0f && reply.IndexOf("not been saved", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                Logger.LogInfo("CometShot: saving the throwaway world (file save, station " + (Assets.Scripts.Serialization.XmlSaveLoad.Instance?.CurrentStationName ?? "unnamed")
+                    + ") so its settings can be recorded");
+                Util.Commands.CommandLine.Process("file save");
+                _savedAt = now;
+            }
+            return CometsAreOn();
         }
 
         // ------------------------------------------------------------ setting the scene
@@ -745,7 +803,11 @@ namespace TerraformingReloaded.CometShot
                 drop, groundDrawn, showDrawn, impact.parent.localPosition.y, drawn ? "PASS" : "FAIL"));
         }
 
-        private void Finish()
+        /// <summary>
+        /// Ends the run: done.txt holds 'done', or 'FAILED: ' and why, which run.ps1 reads and fails on, so a run
+        /// that fired no comet or stopped on an error can never pass as a set of pictures.
+        /// </summary>
+        private void Finish(string failure = null)
         {
             if (_stage == 9)
             {
@@ -759,8 +821,9 @@ namespace TerraformingReloaded.CometShot
             }
             // The controller stays the instance: the sky's per-frame rebuild reads it whenever there is a sun
             // (AtmosphericScattering.ManagerUpdate), and the sun stays until the instance is stopped.
-            BepInEx.Logging.Logger.CreateLogSource("CometShot").LogInfo("CometShot: done");
-            File.WriteAllText(Path.Combine(_outDir, "done.txt"), "done");
+            string verdict = failure == null ? "done" : "FAILED: " + failure;
+            BepInEx.Logging.Logger.CreateLogSource("CometShot").LogInfo("CometShot: " + verdict);
+            File.WriteAllText(Path.Combine(_outDir, "done.txt"), verdict);
         }
 
         /// <summary>

@@ -4,7 +4,12 @@
 
 .DESCRIPTION
   Starts Stationeers in batch mode with graphics on (no window, but cameras still render), on a
-  new throwaway world, with this build of the mod and the TR CometShot driver. The driver stands a
+  new throwaway world named trcometshot, with this build of the mod and the TR CometShot driver.
+  Comets are off in every world until 'terraform set CometsEnabled true', which the mod records in
+  the world's save folder, so the world is a named one the game makes a folder for at once; the
+  driver turns comets on (saving the world first if the mod still says it has not been saved) and
+  the run FAILS, with 'CometShot: comets on FAIL' in the log, if they are not on when it would fire.
+  A run passes only with the 'CometShot: comets on PASS' line and the driver's 'done'. The driver stands a
   camera on the ground at -Spot (a start location of the world by default), facing the world's
   centre unless -Yaw gives a bearing, waits for the terrain around it, moves the day on until the
   sun is at least -Sun high (WorldSunVector.y; 'any' leaves the time alone), runs
@@ -139,8 +144,12 @@ try {
     $env:TR_COMETSHOT_NEAR = $Near.ToString([cultureinfo]::InvariantCulture)
     Remove-Item $bepLog -ErrorAction SilentlyContinue
     if (Test-Path $settingFile) { Move-Item $settingFile $settingAside; $settingMoved = $true }
-    $game = Start-Process $exe -WorkingDirectory $GameDir -PassThru -ArgumentList @('-batchmode', '-screen-fullscreen', '0', '-screen-width', "$Width", '-screen-height', "$Height", '-logFile', "`"$unityLog`"", '-new', $World)
-    Write-Host "Started off-screen instance, PID $($game.Id), on a new $World"
+    # A named new world, as tools/LiveCheck's comet scenarios start theirs: the game makes its save folder
+    # under the run's own saves at once, which the mod needs before 'terraform set CometsEnabled true' will
+    # record anything. With '-new' the world is unnamed and unsaved, the mod refuses ("This world has not
+    # been saved yet"), and the console fires no comet.
+    $game = Start-Process $exe -WorkingDirectory $GameDir -PassThru -ArgumentList @('-batchmode', '-screen-fullscreen', '0', '-screen-width', "$Width", '-screen-height', "$Height", '-logFile', "`"$unityLog`"", '-file', 'start', 'trcometshot', $World)
+    Write-Host "Started off-screen instance, PID $($game.Id), on a new $World named trcometshot"
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 3
@@ -150,6 +159,13 @@ try {
     if (-not (Test-Path (Join-Path $Out 'done.txt'))) { throw "Timed out after $TimeoutSeconds s. See $bepLog" }
     Get-Content $bepLog | Where-Object { $_ -match 'CometShot|TR comet|Terraforming' } | Write-Host
     Get-ChildItem $Out -Filter *.png | ForEach-Object { Write-Host $_.FullName }
+    # Pictures without a comet in them are not a render: the driver's verdict and its comets-on line are both required.
+    $verdict = (Get-Content (Join-Path $Out 'done.txt') -Raw).Trim()
+    if ($verdict -ne 'done') { throw "CometShot $verdict. See $bepLog" }
+    if (-not (Select-String -Path $bepLog -SimpleMatch -Quiet -Pattern 'CometShot: comets on PASS')) {
+        throw "CometShot FAILED: no 'CometShot: comets on PASS' line in the log, so no comet was fired. See $bepLog"
+    }
+    Write-Host 'CometShot OK: comets on, the comet fired, every shot taken'
 }
 finally {
     if ($game -and -not $game.HasExited) {
