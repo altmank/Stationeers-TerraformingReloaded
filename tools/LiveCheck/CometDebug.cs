@@ -364,10 +364,14 @@ namespace TerraformingReloaded.LiveCheck
         private static string TripEnd(Rocket r) => string.Format(C,
             "its node's rockets hold it {0} | other nodes {1} | target {2} | transit {3} | progress {4:R} | velocity {5:R} | acceleration {6:R} | engine acceleration {7:R} | mode {8} | state {9} | travelling {10} | action {11}",
             r.CurrentNode?.RocketsHere.Count(x => x == r) ?? 0, SpaceMap.Current.Nodes.Count(n => n != null && n != r.CurrentNode && n.RocketsHere.Contains(r)),
-            r.TargetNode?.DisplayName ?? "none", r.CurrentTransit == null ? "none" : "SET", r.Progress, r.Velocity, r.Acceleration, r.EngineAcceleration, (byte)r.RocketMode,
+            r.TargetNode?.DisplayName ?? "none", r.CurrentTransit == null ? "none" : "SET", r.Progress, r.Velocity, r.Acceleration, r.EngineAcceleration, RocketModeName(r.RocketMode),
             r.RocketState, r.IsTravelling, r.CurrentAction?.GetType().Name ?? "none");
 
-        private const string Ended = "its node's rockets hold it 1 | other nodes 0 | target none | transit none | progress 0 | velocity 0 | acceleration 0 | engine acceleration 0 | mode 0 | state InSpace | travelling False | action none";
+        /// <summary>A mode by the game's name, or the mod's, or its number: RocketMode numbers Invalid 0 and None 1, so a bare number misleads.</summary>
+        private static string RocketModeName(RocketMode mode) => CometModes.Name(mode) ?? (Enum.IsDefined(typeof(RocketMode), mode) ? mode.ToString() : ((byte)mode).ToString(C));
+
+        /// <summary>The game's own trip end: its arrival (Rocket.TargetReached) leaves the rocket idle, RocketMode.None, and Reset clears the rest.</summary>
+        private const string Ended = "its node's rockets hold it 1 | other nodes 0 | target none | transit none | progress 0 | velocity 0 | acceleration 0 | engine acceleration 0 | mode None | state InSpace | travelling False | action none";
 
         /// <summary>The rocket log's arrivals of the rocket at this node (ReachedDestinationEvent, which the game's arrival writes).</summary>
         private int Arrivals(SpaceMapNode node) =>
