@@ -29,6 +29,13 @@ namespace TerraformingReloaded.Comets
 
         public static bool IsComet(RocketMode mode) => mode >= Cut && mode <= Deorbit;
 
+        /// <summary>
+        /// True for a rocket running no action. A rocket that has never been given a mode, or whose node cannot run
+        /// the one it was given, holds <see cref="RocketMode.Invalid"/>; the game runs no action in that mode either
+        /// and its location panel shows both as none.
+        /// </summary>
+        public static bool IsIdle(RocketMode mode) => mode == RocketMode.None || mode == RocketMode.Invalid;
+
         /// <summary>The name a save keeps the mode by, or null for one that is not a comet action.</summary>
         public static string Name(RocketMode mode)
         {

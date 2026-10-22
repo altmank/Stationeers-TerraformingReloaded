@@ -354,7 +354,7 @@ namespace TerraformingReloaded.Comets
                     text.Append("on the ground, not on a launch pad");
                     break;
             }
-            text.Append(", ").Append(rocket.RocketMode == RocketMode.None ? "idle" : "running " + (CometModes.Name(rocket.RocketMode) ?? rocket.RocketMode.ToString()));
+            text.Append(", ").Append(CometModes.IsIdle(rocket.RocketMode) ? "idle" : "running " + (CometModes.Name(rocket.RocketMode) ?? rocket.RocketMode.ToString()));
             RocketNetwork network = rocket.RocketNetwork;
             if (network == null)
             {
