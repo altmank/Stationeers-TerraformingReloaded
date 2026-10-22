@@ -60,6 +60,7 @@ namespace TerraformingReloaded.CometShot
         private float _terrainWait;
         private float _fov;
         private float _back;
+        private float _near;
 
         private int _stage;
         private float _stageStart;
@@ -104,6 +105,7 @@ namespace TerraformingReloaded.CometShot
             _terrainWait = float.Parse(Setting("TR_COMETSHOT_TERRAIN_WAIT", "90"), c);
             _fov = float.Parse(Setting("TR_COMETSHOT_FOV", "0"), c);
             _back = float.Parse(Setting("TR_COMETSHOT_BACK", "0"), c);
+            _near = float.Parse(Setting("TR_COMETSHOT_NEAR", "0"), c);
             Directory.CreateDirectory(_outDir);
             Logger.LogInfo(string.Format(c, "CometShot: armed, '{0}' -> {1}, {2} shots from {3:0.##} to {4:0.##} s", _command, _outDir, _times.Count,
                 _times.Count > 0 ? _times[0] : 0f, _times.Count > 0 ? _times[_times.Count - 1] : 0f));
@@ -209,8 +211,15 @@ namespace TerraformingReloaded.CometShot
                     case 2:
                         // Comets are experimental and off by default: this world turns them on first.
                         Logger.LogInfo("CometShot: comets on: " + Util.Commands.CommandLine.CommandsMap["terraform"].Execute(new[] { "set", "CometsEnabled", "true" }));
-                        Logger.LogInfo("CometShot: firing 'terraform " + _command + "'");
-                        string reply = Util.Commands.CommandLine.CommandsMap["terraform"].Execute(_command.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Prepend("comet").ToArray());
+                        string[] args = _command.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Prepend("comet").ToArray();
+                        if (_near > 0f)
+                        {
+                            args = Near(args);
+                        }
+                        Logger.LogInfo("CometShot: firing 'terraform " + string.Join(" ", args) + "'");
+                        string reply = Util.Commands.CommandLine.CommandsMap["terraform"].Execute(args);
+                        // Back where it stands for the pictures, before the next frame draws it.
+                        _camera.transform.position = _eye;
                         Logger.LogInfo("CometShot: reply: " + reply);
                         _fired = Time.time;
                         _stage = 3;
@@ -601,6 +610,37 @@ namespace TerraformingReloaded.CometShot
                 }
             }
             return null;
+        }
+
+        /// <summary>
+        /// For a view from -Near metres. The console lands a comet no nearer anyone than its safe
+        /// distance, along the view of the camera it is aimed from, which is this one. Farther than
+        /// that, the command is given range=; nearer, the camera stands back along its view for the
+        /// command by the difference, so the comet lands -Near metres in front of where the camera
+        /// stands for the pictures, on ground whose terrain is already built around it. The impact's
+        /// own log line gives the distance it came down at.
+        /// </summary>
+        private string[] Near(string[] args)
+        {
+            CultureInfo c = CultureInfo.InvariantCulture;
+            if (args.Any(a => a.StartsWith("range=", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException("-Near and range= both say where the comet lands; give one of them");
+            }
+            double moles = double.Parse(args[1], NumberStyles.Float, c);
+            double safe = TerraformingReloaded.Comets.CometRules.Shipped.SafeDistance(moles, TerraformingReloaded.Effective.Celestial);
+            if (_near >= safe)
+            {
+                Logger.LogInfo(string.Format(c, "CometShot: near {0:N0} m is no nearer than the safe distance, {1:N0} m, so the command is given range=", _near, safe));
+                return args.Concat(new[] { "range=" + _near.ToString("0", c) }).ToArray();
+            }
+            Vector3 view = _look * Vector3.forward;
+            Vector3 flat = new Vector3(view.x, 0f, view.z).normalized;
+            float back = (float)safe - _near;
+            _camera.transform.position = _eye - flat * back;
+            Logger.LogInfo(string.Format(c, "CometShot: near {0:N0} m is inside the safe distance, {1:N0} m, so the camera stands {2:N0} m back along its view for the command",
+                _near, safe, back));
+            return args;
         }
 
         // ------------------------------------------------------------ the pictures
