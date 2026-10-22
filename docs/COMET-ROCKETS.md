@@ -8,9 +8,11 @@ rocket actions that make it and send it: Cut, Rig, Fuel, Burn and Launch (stage 
 comet in the game's own sky, seen by the Ground Telescope and shown on the Map motherboard (stage 5, 0.20.0),
 the landing: every player is warned, and the impact brings its gas or takes air away (stage 6, 0.21.0), what
 the impact does near where it lands: ground zero, the fireball's heat, the wave and the falling rocks, in one
-pass (stage 7, 0.22.0), and ground fire control: a Satellite dish on the planet commands the parked comet's
-engines, and a burn that takes enough speed off its orbit brings it down (0.23.0, *Ground fire control*). Until
-0.23.0 a rocket at Entry aimed the comet with its payload bay and brought it down with a Deorbit action.
+pass (stage 7, 0.22.0), ground fire control: a Satellite dish on the planet commands the parked comet's
+engines, and a burn that takes enough speed off its orbit brings it down (0.23.0, *Ground fire control*), and where
+it lands: committed at the point under it, laid on the map from the dish, then thrown along a compass bearing, on
+the map or in the band past its edge (0.24.0, *Landing on and off the map*). Until 0.23.0 a rocket at Entry aimed
+the comet with its payload bay and brought it down with a Deorbit action.
 
 Comets are experimental and off by default (0.22.5): each world turns them on with `terraform set CometsEnabled
 true`, at its player's own risk (*Comets off*, below).
@@ -160,8 +162,9 @@ Approved by LU 2026-10-21. "Entry" below is the game's name for the planet's orb
 space map after launch, and the only place the game lets a payload be dropped to the ground.
 
 **Superseded in 0.23.0** for how the burn is aimed and fired: a rocket's payload bay and the Deorbit action are gone,
-and a comet is brought down from the ground by a Satellite dish (*Ground fire control*, below). The sky, the sky
-rule, the disc, the warning, the fall and the impact here still hold.
+and a comet is brought down from the ground by a Satellite dish (*Ground fire control*, below). **Superseded in
+0.24.0** for where it lands: the disc and its sky rule are gone, and a burn lands where *Landing on and off the map*
+says. The sky, the warning, the fall and the impact here still hold.
 
 ### What it is judged against
 
@@ -207,6 +210,9 @@ At Entry the comet becomes a body in the game's own sky, the system that moves t
   ground turns 360 x 372 / 1,200 = 112 degrees, and the tilt decides how far that moves the line.
 
 ### The sky rule: from the comet's place in the sky to a point on the ground
+
+Stage 2 to 0.23.1. From 0.24.0 the sky rule is laid on the map from the commanding dish instead, overhead the dish
+and the horizon the map's edge (*Landing on and off the map*), and the disc is retired.
 
 The point under the comet is in the compass direction the comet is in, at a distance set by its height:
 
@@ -398,8 +404,9 @@ comet lands wherever it is brought down.
 LU, 2026-10-22: a comet parked at Entry is brought down from the planet, by a fire-control setup the player builds.
 The way stages 5 and 6 had it (a rocket at Entry, its payload bay's PositionX and PositionZ, the Deorbit action) is
 gone. "We'll iterate to this version and see how it plays." Game facts are in reference/comet-fire-control.md
-(git-ignored); the sky rule, the disc, the warning, the fall, the impact, the zones and the gas are as above and
-do not change.
+(git-ignored); the warning, the fall, the impact, the zones and the gas are as above and do not change. **0.24.0**
+changed what Orientation means (a compass bearing) and where a burn lands (*Landing on and off the map*, below); the
+link, who commands and Progress here still hold.
 
 | Part | Device | What it does |
 |---|---|---|
@@ -447,7 +454,7 @@ Written, kept by the mod for each dish (the game ignores both values on a dish):
 | Logic value | What |
 |---|---|
 | Throttle | 0 to 100: the comet's engines run at this share of full thrust, and draw fuel at it, while this dish holds the link. 0 is no burn. As the Pumped Gas engine's own Throttle: its thrust and its draw both go as the throttle |
-| Orientation | -180 to 180 degrees: which way the engines push. 0 is straight back along the comet's path (retrograde), which brings it down; positive turns the push to the right of its travel as seen from above the ground, negative to the left; 180 pushes it forward |
+| Orientation | 0 to 360 degrees, a compass bearing (0.24.0): which way the engines push across the ground, clockwise from north (+z) through east (+x). Until the comet is committed, a bearing straight back along the way its point is moving on the ground (its track plus 180) brings it down; after that the engines throw it along the bearing. 0.23.0 read it as -180 to 180 from straight back along the comet's path |
 
 Read, on the host where logic runs; NaN where the dish holds no link (Ratio: where no comet is above the horizon):
 
@@ -456,7 +463,7 @@ Read, on the host where logic runs; NaN where the dish holds no link (Ratio: whe
 | Throttle, Orientation | the order as written |
 | CelestialHash | the comet this dish holds a link with, its sky body's hash as the Ground Telescope reads it |
 | Ratio | the watts reaching the parked comet nearest the dish's boresight over `CometLinkWatts`; 1 or more is enough |
-| Progress | how far the burn is toward bringing the comet down, the rule's commitment below; 1 or more and it comes down when the burn ends. 0 with no burn |
+| Progress | how far the burn is toward bringing the comet down; it commits the comet the moment it reaches 1 and reads 1 from then on (0.24.0). 0 with no burn |
 | Fuel | the comet's fuel, moles of premix |
 | Mass | the comet, its engines and its fuel, kg |
 | Thrust | what its engines give at this dish's Throttle, N |
@@ -492,7 +499,8 @@ Orientation changes. In a segment of t seconds at throttle τ, from a mass m0 (t
 s = sqrt((V - A)^2 + C^2). It comes down when the burn ends if s <= V - D (`DeorbitDeltaV`, D): Progress =
 (V - s) / D. A pure sideways push only makes it faster, and never brings it down.
 
-**Where along its path.** The point the burn ends at becomes the orbit's farthest point; the comet meets the ground
+**Where along its path, which way, where on the ground (0.23.0 to 0.23.1; replaced in 0.24.0 by *Landing on and
+off the map*).** The point the burn ends at becomes the orbit's farthest point; the comet meets the ground
 part of the way round. With ρ = 2 / (1 - D / V)^2 - 1, the orbit's radius over the planet's that D implies (2.766,
 Phobos's orbit over Mars's radius, for the defaults), and u = s / V:
 
@@ -544,7 +552,7 @@ to the right; 45 degrees at 200 m/s does not come down at all.
 
 | What happens | Result |
 |---|---|
-| The burn ends (Throttle 0, the link lost, the comet sets, the fuel runs out) with Progress of 1 or more | it comes down where the rule puts that burn: wherever that is, a base included |
+| The burn ends (Throttle 0, the link lost, the comet sets, the fuel runs out) once the comet is committed | it comes down where the rule puts that burn (0.24.0: at the commitment point moved by the throw): wherever that is, a base included |
 | The burn ends short of that | it stays parked at Entry, with the fuel the burn spent gone and no change to its orbit; it can try again on a later pass. The Δv is not kept (LU: no coasting, no new orbit state) |
 | The burn is started at the wrong moment, or pushed the wrong way | it lands where the rule says |
 | No dish holds the link | the engines do not run and no fuel is spent |
@@ -552,27 +560,30 @@ to the right; 45 degrees at 200 m/s does not come down at all.
 ### The Map motherboard
 
 With the map's trackables switch on, one icon for each comet a dish holds a link with, in the comet's icy blue, and
-named in the map's own text when the map is clicked:
+named in the map's own text when the map is clicked (0.24.0):
 
-- during its burn, once Progress is 1 or more: where it lands if the burn ends now, sliding as the burn goes on;
-- during its burn, before that: where it lands if the burn goes on as ordered until it just comes down;
-- linked and not burning: the point under it now, the ground track a burn is timed by.
+- during its burn, once committed: where it lands if the burn ends now, sliding as the burn goes on;
+- during its burn, before that: where it is committed, and starts down, if the burn goes on as ordered;
+- linked and not burning: the point under it now, laid on the map from the dish, the ground track a burn is timed by.
 
 It is feedback, not a promise: the comet lands where the burn really ends. Each machine draws it from its own copy
 of the comets, the burns and the links; nothing is saved.
 
 ### Multiplayer
 
-The host decides every link and every burn. The comet list (layout 5, `MULTIPLAYER.md`) carries each comet's fuel
-spent at Entry, every burn (its commanding dish, throttle, orientation, pad, what it had given and spent when its
-segment began, and when that was on the shared clock) and every link (dish, comet, throttle, orientation, pad), sent
-at once when a burn starts, changes or ends, and otherwise at most every 2 s; a joining player gets it with the planet
-sync. Each machine works out a burn's state and its icon from those by the same rule on the shared clock.
+The host decides every link and every burn. The comet list (layout 6 from 0.24.0, `MULTIPLAYER.md`) carries each
+comet's fuel spent at Entry, every burn (its commanding dish and where it stands, throttle, bearing, the comet's
+track, what it had given, whether it had committed the comet and where, the throw and the fuel spent when its
+stretch began, and when that was on the shared clock) and every link (dish, comet, throttle, bearing, where the dish
+stands), sent at once when a burn starts, commits, changes or ends, and otherwise at most every 2 s; a joining player
+gets it with the planet sync. Each machine works out a burn's state and its icon from those by the same rule on the
+shared clock.
 
 ### Save and load
 
-The comets entry (`tr-comets.xml`, version 4) keeps each comet's fuel spent at Entry, each burn as it stood (what it
-had given, spent and the seconds into its segment), and each dish's order by its ReferenceId (the game restores a
+The comets entry (`tr-comets.xml`, version 5 from 0.24.0) keeps each comet's fuel spent at Entry, each burn as it stood
+(what it had given, whether it had committed the comet and where, the throw, the fuel spent and the seconds into its
+stretch), and each dish's order by its ReferenceId (the game restores a
 dish's id, its angles and Setting, and whether it was on and powered). A burn read from a save, or stopped by comets
 being turned off, is off the clock until the first frame on the host with the game running, comets on and the comet
 back in the sky; it goes on from the second it was saved at, and the link is judged from that frame as any other.
@@ -580,22 +591,25 @@ back in the sky; it goes on from the second it was saved at, and the link is jud
 ### Settings
 
 `CometLinkWatts`, `OrbitSpeed` and `DeorbitDeltaV`, each derived in the config table (*Configuration: Celestial
-terraforming*, below).
+terraforming*, below), and from 0.24.0 `LandingExtentMetres`.
 
 `CorrectionMetresPerDeltaV` is gone: nothing steers in the fall. A world's file that recorded it keeps the entry
 unread. `EntryWindowSeconds` stays the fall's length and nothing more.
 
 ### Staging
 
-`terraform comet down <id> [<backward m/s> [<sideways m/s>]]`, host only: a burn of that Δv has just ended, from the
-pad nearest the world's origin. It stands for building and powering a dish, following the comet and burning: the fuel
-the rocket rule says that Δv costs is spent, and the comet comes down where the rule puts that burn ending now, and
-falls as any other. The backward Δv defaults to `OrbitSpeed` (straight down), the sideways to 0. Refused if the fuel
-cannot give that Δv, if it would not bring the comet down, while the comet is burning, or while another comet is
-coming down. A comet not yet in the sky (the frame after it parks) is refused, to try again.
+`terraform comet down <id> [<throw m/s> [<bearing>]]`, host only (0.24.0): a burn from a dish at the world's origin
+has just committed the comet where it is in the sky now, straight back, and thrown it that fast on that compass
+bearing. It stands for building and powering a dish, following the comet and burning: the fuel the rocket rule says
+`DeorbitDeltaV` and the throw cost is spent, and the comet comes down where the rule puts that burn ending now, and
+falls as any other. The throw defaults to 0 (it lands at the point under it), the bearing to north. Refused while the
+comet is below the horizon, if the fuel cannot give that, while the comet is burning, or while another comet is
+coming down. A comet not yet in the sky (the frame after it parks) is refused, to try again. Until 0.24.0 its
+arguments were the burn's backward and sideways Δv.
 
 ### Proof
 
+0.23.0's proof, as written for it; the 0.24.0 runs are in *Landing on and off the map*, "Proof (0.24.0)".
 `tools/LiveCheck/run.ps1 -CometFireControl`, three instances of one world, with a Large Satellite Dish at a Setting
 of 7,500 W (so it holds the link within 7.2 degrees, as a Medium dish at full power does), held on and powered by the
 driver and pointed by setting its own angles as a load does, since it turns too slowly to follow a comet:
@@ -650,12 +664,13 @@ brings D down by the verb.
 | The dish orders are saved for every dish with one, comet or no comet, and a dish's order goes when the dish does | a chip's Throttle and Orientation survive a load, as the dish's own Setting does | Saving orders only during a burn: a chip that set them once would find them gone after a load |
 | `tools/LiveCheck` and Stage 8 point a Large dish by setting its angles as a load does, at a Setting of 7,500 W | the link is judged as the dish's own boresight gives it, the same at any frame rate | Turning a dish by its logic values: the Large dish cannot follow a comet, and the Medium dish's boresight comes from its animator, which a headless game may not run |
 
-## Landing on and off the map (0.24.0, proposed)
+## Landing on and off the map (0.24.0)
 
-A proposal for LU to review, 2026-10-22. Nothing here is built. It replaces where a burn lands (*Ground fire
-control*: "Where along its path", "Which way", "Where on the ground"), the landing disc for rocket comets
-(`DiscRadiusMetres`), and the console comet's safe distance (`COMET.md` section 2). The link, the order, who
-commands, Progress, the fall, the warning, the impact, the zones and the gas stay as they are.
+Proposed 2026-10-22, approved by LU the same day ("i take your picks", *LU's decisions*, below), built in 0.24.0.
+It replaces where a burn lands (*Ground fire control*: "Where along its path", "Which way", "Where on the ground"),
+what a dish's Orientation means, the landing disc for rocket comets (`DiscRadiusMetres`, retired), and the console
+comet's safe distance (`COMET.md` section 2). The link, who commands, Progress, the fall, the warning, the impact,
+the zones and the gas stay as they are. What was built differs from the proposal where *As built*, below, says.
 
 ### Why
 
@@ -685,15 +700,16 @@ with no drift (`Rocket.cs`, the fact `OrbitSpeed` is derived from). So once a bu
 drops straight onto the ground under it, as the game drops anything from Entry, and only what the engines give
 after that moves it across the ground, carried through the fall as a thrown stone's speed is carried on flat
 ground with no air. The point under the comet is, as before, a rule that maps the sky onto the ground, not
-geometry: at Phobos's 9,376 km the real point under a comet low in the sky is thousands of kilometres away.
+geometry: at Phobos's 9,376 km the real point under a comet low in the sky is thousands of kilometres away. LU
+accepted this story: gameplay over orbital realism.
 
 ### The map, read per world
 
 The game sets the voxel world's size from the world's own `TerrainSettings WorldSize` when it loads the terrain
 (`VoxelTerrain.LoadTerrain`, into `VoxelConstants.Size` and `Offset`, its half); a heightmap world sets it from the
-heightmap's width. The mod reads `VoxelConstants.Offset` as the map's half-width on every machine, as the impact's
-ground already does (`CometTerrain`). Every shipped world is the same size; they differ in how far a player may
-walk and how curved they are drawn:
+heightmap's width. The mod reads `VoxelConstants.Offset` as the map's half-width on every machine
+(`CometFireControl.MapHalf`), as the impact's ground already does (`CometTerrain`). Every shipped world is the same
+size; they differ in how far a player may walk and how curved they are drawn:
 
 | World | Map (WorldSize) | Edge from the centre | Players kept to | Drawn curvature |
 |---|---|---|---|---|
@@ -710,40 +726,45 @@ extent**: past 8,192 m from the origin on any axis the game deletes everything a
 (`WorldGrid.WORLD_EXTENTS`, 81,920 tenths, `COMET.md` "Past the game's extent").
 
 **The landing area** is the square |x|, |z| <= the larger of `LandingExtentMetres` (8,192) and the map's half-width:
-the map, and a band 6,144 m wide past its edge on every shipped world.
+the map, and a band 6,144 m wide past its edge on every shipped world. It does not grow with the planet's size: it
+is the game's own hard limit (LU).
 
 ### The rule
 
+The dish's **Orientation is a compass bearing**: degrees clockwise from north (+z) through east (+x), 0 to 360, the
+convention of the fall's warning and of the telescope's Horizontal (LU). A chip that has the target's X and Z works
+the bearing out directly.
+
 1. **Coming down: unchanged.** Progress = (V - s) / D, as 0.23.0 (s the speed left, from the backward and sideways
-   push so far). A burn that ends below 1 leaves the comet parked with its fuel spent.
+   push so far). Before commitment the push is taken against the comet's **track**, the compass bearing the point
+   under it is moving on across the ground (the way the Map motherboard's point slides): a bearing of the track
+   plus 180 is straight back and counts in full, one to the side only adds speed. A burn that ends below 1 leaves
+   the comet parked with its fuel spent.
 2. **Committed.** The moment Progress first reaches 1 the comet is committed: it comes down when the burn ends,
-   whatever the burn does next, a forward push included. Before that, nothing has changed for it.
+   whatever the burn does next, a forward push included. A dish reads Progress 1 from then on.
 3. **The commitment point P**, the point under the comet at that moment, by the sky rule laid on the map: from the
-   commanding dish, in the comet's compass bearing φ, at
-   `E(φ) x (90 - h) / 90`, h its height in the sky and E(φ) the distance from the dish to the map's edge along φ.
-   Straight overhead is the dish; the horizon is the map's edge. A dish holds the link only while the comet is
-   above the horizon, so P is always on the map. Examples: a dish at the centre, the comet 45 degrees up in the
-   east, P 1,024 m east; a dish at (1,500, 0), the comet 10 degrees up in the east, 487 m east, in the west 3,154 m
-   west.
-4. **The track.** u, the direction the point under the comet was moving across the ground at commitment (the way
-   the Map motherboard's point slides), and r, its right seen from above. Fixed from then on.
-5. **The throw.** Every segment after commitment gives Δv by the rocket rule, as now, in its Orientation θ:
-   J = Σ Δv (-cos θ u + sin θ r). Orientation keeps its meaning: 0 pushes straight back along the path, so it
-   throws the comet back along its track; 180 forward; positive to the right.
-6. **Where it lands**: L = P + T J, T = `EntryWindowSeconds` (50 s), so 50 m for every m/s thrown. A landing past
-   the landing area's edge comes down where the line from P to it crosses the edge.
-7. **What follows**: the fall, the warning, the impact, the zones and the gas as now. The show comes in along the
+   commanding dish, in the comet's compass bearing φ, at `E(φ) x (90 - h) / 90`, h its height in the sky and E(φ)
+   the distance from the dish to the map's edge along φ (`FireControl.CommitPoint`). Straight overhead is the dish;
+   the horizon is the map's edge. A dish holds the link only while the comet is above the horizon, so P is always
+   on the map. Examples: a dish at the centre, the comet 45 degrees up in the east, P 1,024 m east; a dish at
+   (1,500, 0), the comet 10 degrees up in the east, 487 m east, in the west 3,154 m west.
+4. **The throw.** Every m/s the rocket rule gives after commitment goes along the Orientation's bearing on the
+   ground: J = Σ Δv (sin θ, cos θ), east and north.
+5. **Where it lands**: L = P + T J, T = `EntryWindowSeconds` (50 s), so 50 m for every m/s thrown
+   (`FireControl.Landing`). A landing past the landing area's edge comes down where the line from P to it crosses
+   the edge.
+6. **What follows**: the fall, the warning, the impact, the zones and the gas as before. The show comes in along the
    line from the commanding dish to the impact, outward, at the console comet's 24 degrees.
 
 A burn cut short anywhere after commitment lands at P + T x (what the throw had given), on the straight line from P
 toward where it was aimed, short of it. With the comet overhead the dish at commitment, that is between the dish
 and the target.
 
-| Burn straight back, from parked, committed with the comet overhead the dish | Lands |
+| Burn straight back along its track, from parked, committed with the comet overhead the dish | Lands |
 |---|---|
 | under 108.5 m/s | stays parked, the fuel spent |
 | 108.5 m/s | at P, under the comet |
-| 120 m/s | 575 m back along its track from P |
+| 120 m/s | 575 m along the bearing from P |
 | 150 m/s | 2,075 m: past the map's edge from a dish at the centre |
 | 200 m/s | 4,575 m |
 | 272.3 m/s | 8,192 m: the world's extent from a dish at the centre, on an axis |
@@ -782,7 +803,8 @@ the site sets what is cut and K's gas weighs nothing.
 where the wave falls to the 200 kPa the weakest window takes. From the corner the edge is 224 m off, so the reach
 sets it. The fewest engines that commit inside a 186 s pass: 1 up to 1e6, 5 for the 120 t and 128 t comets, 3 for
 the 60 t one; for the gas-only throw from the centre 1, 1, 7, 8, 10 and 5. A median comet (2.3M mol, 18.4 t) with
-2 engines commits in 65 s and clears the edge from the centre in 89 s. Calculated, not measured.
+2 engines commits in 65 s and clears the edge from the centre in 89 s. Calculated, not measured. LU accepted the
+Rig burden this asks of big comets for now, to be tuned in play.
 
 ### How precise, against how far it reaches
 
@@ -793,6 +815,7 @@ throttle. A chip that brings the throttle down for the last of the throw is ten 
 commitment point is the rule's, exact, once the burn has started; the start is also on a tick, which moves P by at
 most what the point under the comet slides in half a second: 11 to 16 m for a dish at the centre, 29 m at most (a
 dish at a corner of the play area, the comet low over the far corner; it crosses the sky at 0.97 degrees a second).
+Light comets slide fast at full throttle and precision comes from throttling down: LU kept it so.
 
 | Comet (lands) | Slides at full throttle | Error at full / at 10 % | Ground zero | Fireball | Windows break (200 kPa) | Of the map that breaks, landing at its centre | Closest it lands to a base and breaks nothing |
 |---|---|---|---|---|---|---|---|
@@ -821,30 +844,30 @@ the chance that a base at the dish is in the window-breaking wave / at ground ze
 
 ### The console comet
 
-**Now** (`CometRules.SafeDistance`): at least 1,500 m + 500 m x the 0.16 log scale, and 1.25 times the larger of the
-drawn fireball and ground zero. The 1,500 + 500 x scale floor has no fact behind it, and it lands small comets out of
-sight: the top of a 1e4 or 1e5 comet's fireball is below the drawn ground at its safe distance on every world but
-Europa (for 1e5). Large comets are not safe there: 1e7's wave at its 2,500 m is 256 kPa, which breaks windows and
-damages suits.
+**Until 0.24.0** (`CometRules.SafeDistance`): at least 1,500 m + 500 m x the 0.16 log scale, and 1.25 times the
+larger of the drawn fireball and ground zero. The 1,500 + 500 x scale floor had no fact behind it, and it landed small
+comets out of sight: the top of a 1e4 or 1e5 comet's fireball was below the drawn ground at its safe distance on every
+world but Europa (for 1e5). Large comets were not safe there: 1e7's wave at its 2,500 m is 256 kPa, which breaks
+windows and damages suits.
 
-**Seen** (the stage 2 sight rule, `DiscRadiusMetres`'s derivation): the terrain is drawn lower by
-0.001 x ((d - 144) x curvature)^2, so from a standing eye (1.8 m) something H high is above the drawn ground out to
-d = 144 + sqrt(1.8 / k) + sqrt(H / k), k = 0.001 x curvature^2. H is the fireball's largest radius, the height of its
-top at the ground; the cloud is seen much further.
+**Seen** (the stage 2 sight rule, `DiscRadiusMetres`'s derivation, now `CometRules.SeenMetres`): the terrain is drawn
+lower by 0.001 x ((d - 144) x curvature)^2, so from a standing eye (1.8 m) something H high is above the drawn ground
+out to d = 144 + sqrt(1.8 / k) + sqrt(H / k), k = 0.001 x curvature^2. H is the fireball's largest radius, the height
+of its top at the ground; the cloud is seen much further.
 
-**Proposed**:
+**From 0.24.0**:
 
 - **Safe**: the larger of the falling rocks' reach (`DebrisRadiusFactor` x ground zero, where the wave falls to the
-  weakest window's 200 kPa), 1.25 x the fireball's heat zone and 1.25 x ground zero. Nothing breaks, no rock comes
-  down, no suit is damaged (that starts above 200 kPa) and nobody is in the drawn fire: the rocks' reach is 1.33 (1e9)
-  to 2.86 (1e4) times the fireball. The 0.16 floor goes.
-- **Where**: as now, the nearest point clear of every structure and player by the safe distance, along the bearing
-  asked, then other bearings, out to 20 km. `range=` is honoured from the safe distance out to where the fireball is
-  seen; a `range=` further than that comes in to it, and the reply says so.
+  weakest window's 200 kPa), 1.25 x the drawn fireball and 1.25 x ground zero. Nothing breaks, no rock comes down,
+  no suit is damaged (that starts above 200 kPa) and nobody is in the drawn fire: the rocks' reach is 1.33 (1e9) to
+  2.86 (1e4) times the fireball. The 0.16 floor is gone.
+- **Where**: as before, the nearest point clear of every structure and player by the safe distance, along the
+  bearing asked, then other bearings, out to 20 km. `range=` is honoured from the safe distance out to where the
+  fireball is seen; a `range=` further than that comes in to it, and the reply says so (`CometRules.RangeFor`).
 - **Safety wins** where both cannot hold: the comet lands at the safe distance and the reply says its fireball is
-  below the horizon from here and only its cloud will show.
+  below the horizon from here and only its cloud will show. It is not refused (LU).
 
-| Comet | Safe now | Proposed | Fireball seen to: Mars, Venus | Vulcan | Moon, Mimas | Europa |
+| Comet | Safe until 0.24.0 | Safe from 0.24.0 | Fireball seen to: Mars, Venus | Vulcan | Moon, Mimas | Europa |
 |---|---|---|---|---|---|---|
 | 1e4 mol | 1,750 m | 283 m | 1,335 m | 938 m | 859 m | 1,573 m |
 | 1e5 mol | 2,000 m | 610 m | 1,949 m | 1,347 m | 1,227 m | 2,310 m |
@@ -855,22 +878,23 @@ top at the ground; the cloud is seen much further.
 | 1e9 mol | 12,382 m | 13,150 m | 10,780 m: hidden | 7,235 m: hidden | 6,526 m: hidden | 12,907 m: hidden |
 
 From 1e6 down the console comet now lands on the map from a viewer near its centre, on ground that is drawn.
-Calculated from `COMET.md`'s wave and yield laws, not measured.
+Calculated from `COMET.md`'s wave and yield laws, not measured. At the safe distance the wave is 199.3 kPa for every
+size: a player outdoors there is pushed 6 to 12 m/s but not hurt, and the dust surge reaches past them. LU accepted
+that for a debug and show command.
 
-**Preview, from the code.** A preview's show skips the zone pass (no ground zero, no fireball burn, no wave breaks or
-creaks, no rocks; `CometShow`, the `Preview` test around `CometZonePass.Run`), the suit damage (inside the same test),
-the push (`CometWave.Shove` is behind `!Preview`) and the gas (`Deliver` returns at once). It still draws, sounds,
-shakes the camera and darkens the sky, and the darker sky is visual only (`COMET.md` section 8). It is sent to every
-player like any comet. Its place is not: `CometSite.Pick` never reads `Preview`, so a preview keeps the safe distance
-and the approach check today. **Proposed**: a preview honours `range=` as given, 300 m to 20 km, with no safe-distance
-search, because nothing it does reaches anything; with no `range=` it lands where the real comet would, so a bare
-preview shows the real one.
+**Preview.** A preview's show skips the zone pass (no ground zero, no fireball burn, no wave breaks or creaks, no
+rocks; `CometShow`, the `Preview` test around `CometZonePass.Run`), the suit damage (inside the same test), the push
+(`CometWave.Shove` is behind `!Preview`) and the gas (`Deliver` returns at once). It still draws, sounds, shakes the
+camera and darkens the sky, and the darker sky is visual only (`COMET.md` section 8). It is sent to every player
+like any comet. From 0.24.0 a preview with `range=` lands there as asked, 300 m to 20 km, with no safe-distance
+search and no approach check, because nothing it does reaches anything; with no `range=` it lands where the real
+comet would, so a bare preview shows the real one (LU).
 
 ### Settings
 
 | Setting | Change | Default | Derived from |
 |---|---|---|---|
-| LandingExtentMetres | new: the landing area's half-width, never less than the map's own | 8,192 | The game's world extent: past it the base game deletes everything at a load (`WorldGrid.WORLD_EXTENTS`, 81,920 tenths of a metre), so it is where the game's world ends. On every shipped world it leaves a band 6,144 m wide past the terrain. From any base on the map, the biggest rocket comet at Standard (2,895 m) and at Long (4,950 m) can be thrown to where it breaks nothing at that base, and still land inside: the farthest a base can stand is the map's edge, 2,048 + 4,950 = 6,998 m |
+| LandingExtentMetres | new: the landing area's half-width, never less than the map's own; configurable from 0 to 8,192, the game's own limit | 8,192 | The game's world extent: past it the base game deletes everything at a load (`WorldGrid.WORLD_EXTENTS`, 81,920 tenths of a metre), so it is where the game's world ends. On every shipped world it leaves a band 6,144 m wide past the terrain. From any base on the map, the biggest rocket comet at Standard (2,895 m) and at Long (4,950 m) can be thrown to where it breaks nothing at that base, and still land inside: the farthest a base can stand is the map's edge, 2,048 + 4,950 = 6,998 m. `FireControl.Check` holds the default to the extent, `CelestialRules.Check` holds the Long comet's throw inside it |
 | EntryWindowSeconds | also sets the throw: metres per m/s after commitment | 50 | unchanged; a speed across the ground carried through the fall |
 | OrbitSpeed | now only how much a sideways push before commitment wastes | 400 | unchanged |
 | DeorbitDeltaV | unchanged: what commits it | 108.5 | unchanged |
@@ -879,26 +903,79 @@ preview shows the real one.
 The map's size is not a setting: it is the game's, read per world. The console comet's safe distance takes the zone
 settings it already depends on.
 
-### What building it changes
+### As built
 
-- `FireControl`: the orbit's lead (`LeadDegrees`, `RadiusRatio`, `ImpactOffset`, `Impact`) goes; the commitment, the
-  commitment point, the track, the throw and the landing are pure rules with their own wrong rules in
-  `tools/PatchCheck`: a longer throw landing nearer, a burn cut short landing past the aim or off the line, a
-  commitment point off the map, a commitment undone by a forward push, a throw counted before commitment, a throw that
-  ignores the fall's seconds, a landing past the extent, a sideways push before commitment thrown.
-- `CometRules.SafeDistance` and a sight rule, with wrong rules: the 0.16 floor, a safe distance inside the rocks, a
-  `range=` past sight honoured, a preview held to the safe distance.
-- A burn's record gains the commitment point, the track and the throw so far: a new version of the comets entry and
-  of the comet list's layout. The Map motherboard's icon: before commitment, P if the burn goes on as ordered; after,
-  where it lands if the burn ends now; linked and not burning, the point under the comet.
-- `terraform comet down <id> [<throw m/s> [<orientation>]]`: commits the comet where it is in the sky now, from the
-  world's origin, and throws it; refused while the comet is below the horizon, as no dish could reach it.
-- Proof: `-CometFireControl` gains a throw that lands at the rule's point, a link lost mid-throw that lands on the line
-  short of it, a commitment low in the sky that lands on the map, and a throw past the extent that lands on its edge;
-  the console's safe distance, sight and preview get cases in `-CometZones`; every comet run that uses `down` moves to
-  its new arguments.
+- **The rule's pieces** are `FireControl`'s, each with its own wrong rules in `tools/PatchCheck`: `PushFromTrack`
+  (a bearing against the track), `ToEdge` and `CommitPoint` (the sky rule on the map), `TrackBearing`, `Landing`,
+  `LandingExtent`, `SecondsToCommit` and `Advance`, which works one stretch of a burn: before commitment against
+  the track, the commitment at the exact second Progress reaches 1, the throw along the bearing after it, the fuel
+  out where the rocket rule says. The orbit's lead (`LeadDegrees`, `RadiusRatio`, `ImpactOffset`, `Impact`) and the
+  disc's sky rule (`CelestialRules.SkyPoint`, `DiscRadius`, `DiscRadiusAt`) are gone.
+- **The track** is judged when each stretch of a burn begins, from where the sky puts the comet half a real second
+  either side, laid on the map from the commanding dish, and kept for that stretch; a chip that writes a new bearing
+  every tick starts a stretch every tick. Where the point under the comet does not move (pinned at the dish or a
+  corner), the comet's own motion across the sky stands for it.
+- **The commitment** is found in the stretch's own arithmetic, so it falls at the same second on every machine. The
+  host, the first frame after it, makes the stretch from that second a new one that records the commitment point,
+  its clock and its sky time (`CometBurn.CommittedAt`), and sends the list; until a joining player's game has that
+  record it works the point out itself from its own sky, by the same rule.
+- **Progress** reads 1 from commitment on: the throw is the chip's to measure, by the comet's Mass readout and the
+  rocket rule, or by where it aims.
+- **A dish off the map** lays the point under the comet from the nearest point on the map; below the horizon the
+  point stays at the edge.
+- **Orientation** is kept and read out 0 to 360; a chip may write any angle, which is turned into that range, and
+  NaN is north.
+- **The Map motherboard**: linked and not burning, the point under the comet from the dish; burning before
+  commitment, where it commits if the burn goes on as ordered (the point under the comet at the second the rule
+  says it commits, for the stretch's own track); committed, where it lands if the burn ends now.
+- **The save** is version 5 and the comet list layout 6 (`MULTIPLAYER.md`). A burn under way in a 0.23 save is read
+  from the pad it was laid around, its angle taken as a bearing, and given the comet's track when it goes back on
+  the clock; a 0.23 dish order's angle reads as a bearing. A 0.23 fall lands where it was saved to.
+- **`terraform comet down <id> [<throw m/s> [<bearing>]]`** commits the comet where it is in the sky now, from the
+  world's origin, straight back (all of `DeorbitDeltaV`), then throws it that fast on that bearing (nothing, and
+  north, by default); the fuel the rocket rule says the whole burn costs is spent. Refused while the comet is below
+  the horizon, as no dish could reach it, and when its fuel cannot give that; a burn too short to bring it down can
+  no longer be asked for.
+- **The console comet**: a `range=` past sight comes in to where the fireball is seen; a comet moved past that
+  point by what stands in its way also says only its cloud will show. A preview with `range=` has no approach check
+  either.
+- **The way in** is from the commanding dish at the burn's end; landing on the dish itself, along the throw.
 
-### Decisions in this proposal
+### LU's decisions (2026-10-22, "i take your picks")
+
+| Decision | Goal served | Alternative, and why it lost |
+|---|---|---|
+| The rule stands for the game's own straight drop from Entry; failures land short, on the map | gameplay over orbital realism; decision 2 | A real orbit, as 0.23.0: a barely committed burn lands at the disc's edge and a failure far from its aim |
+| Orientation is a compass bearing, degrees from north, the convention of the fall's warning, not an angle from the comet's travel | a chip that has the target's X and Z works out a bearing directly | Orientation from straight back along the path all through: the chip must follow the comet's travel, which turns every pass |
+| The point under the comet is laid on the map from the commanding dish, not the launch pad nearest it | the dish commands; straight over your dish is your dish; goal 6, near the player who burnt it | The pad nearest the dish (0.23.0): pads have no part in ground fire control |
+| The 8,192 m landing extent does not grow with the planet's size | it is the game's own hard limit (`DeleteOutOfBoundsObjects`) | Growing it as the disc did: past it nothing survives a load |
+| Light comets slide fast at full throttle; precision comes from throttling down | the precision is the player's | Slowing light comets: a cap with no cause |
+| A real console comet at the 200 kPa safe distance may push players outdoors 6 to 12 m/s | a safe, visible show from a debug and show command | Where the wave stops throwing a player (50 kPa): 1e7 at 5.7 km, out of sight on every world |
+| A console comet too big to be both safe and seen lands out of sight at its safe distance, with a line saying so; it is not refused | safety first, and the command still works | Refusing it: nothing to see at all |
+| The Rig burden for big comets (5 engines to commit within a pass, 8 to 10 to throw clear of a central base) stands for now | tuned in play | Lighter big comets now: no play behind the change |
+| A preview honours `range=` as given | nothing a preview does reaches the world | Holding previews to the safe distance: a preview could never show a near view |
+
+### Decisions made while building (0.24.0)
+
+| Decision | Goal served | Alternative, and why it lost |
+|---|---|---|
+| Before commitment a bearing is taken against the comet's track: straight back is the track plus 180, and only the parts back and to the right count toward Progress, as 0.23.0's angles did | Progress is 0.23.0's, proven; a compass bearing means one thing all through the burn | Every m/s counting toward commitment whatever the bearing: no cost for pushing the wrong way, and `OrbitSpeed` would mean nothing |
+| The track is the way the point under the comet moves on the map from the commanding dish, judged when each stretch begins and kept for it | the same direction the Map motherboard's point slides in; a stretch's arithmetic stays a pure function of its seconds, so every machine agrees | The track followed continuously through a stretch: no closed form, so the commitment's second would depend on frame timing. The comet's motion in the sky: undefined as it rises and sets, and not what the map shows |
+| With no track known (a 0.23 burn, a point that does not move), the whole push counts as straight back | a burn read from an older save still commits | Refusing such a burn: a comet mid-burn at the update would be stuck |
+| Progress reads 1 once the comet is committed | a chip reads "committed" from one value; Progress means toward coming down, which is done | Progress growing with the throw: a second meaning for one value |
+| The host splits the burn at the commitment's second and records the point, its clock and its sky time in it | the point is what the fall lands from; saved and sent once, it cannot drift with a sky worked out later | Working the point out again at the burn's end: the same number, but a save or a late joiner would have to rebuild it from a clock that has moved |
+| Orientation is kept 0 to 360, any angle written turned into that range, NaN north | one bearing for one direction; the same number on the wire, in the save and read back | -180 to 180, as 0.23.0 kept its angle: two numbers for north and south-west readings that differ from the compass |
+| The bearing's north is +z, as the warning, the telescope's Horizontal and the comet's bearing in the sky have it | one convention across every comet readout | The helmet's own compass (the game shows the player's facing plus 180, `PlayerStateWindow`): it would disagree with the warning and the telescope. Flagged for LU in *Open* |
+| A dish off the map lays the point from the nearest point on the map, and a comet below the horizon puts it at the edge | P is always on the map, as the design promises | Laying it from the dish wherever it stands: a dish past the edge on Vulcan or Mimas would commit comets off the map |
+| `LandingExtentMetres` ranges from 0 to 8,192 | configurable, but never past the game's own limit; never less than the map, whatever it is set to | No top to the range: a comet landing where the next load deletes everything near it |
+| `terraform comet down` commits straight back from the world's origin, its arguments the throw's speed and bearing, refused below the horizon | it stages the rule a dish's burn follows, with the inputs a chip would choose | Backward and sideways Δv as 0.23.0: under this rule the sideways part before commitment is waste, and the throw is what moves the landing |
+| A 0.23 burn under way is read from its pad, its angle as a bearing, and given a track when it goes back on the clock | a save from 0.23 still loads and its comet still comes down | Dropping 0.23 burns: a comet mid-burn at the update would lose its burn's fuel |
+| A console comet moved out past sight by what stands in its way says only its cloud will show, as one too big to be seen does | the reply always says when the fireball will not be seen | Saying so only for the size: a player told nothing would watch an empty horizon |
+| The show comes in from the commanding dish at the burn's end; landing on the dish, along the throw | the way in follows the line the player chose | From the pad (0.23.0): pads no longer take part |
+| The ground does not turn under the fall | the game's drop from Entry is straight down | 0.23.0's turn, which belonged to the orbit |
+
+The decisions the proposal itself took (below) stand except where the two tables above say otherwise: Orientation's
+meaning, and the track being fixed at commitment, which a compass bearing no longer needs.
 
 | Decision | Goal served | Alternative, and why it lost |
 |---|---|---|
@@ -906,43 +983,50 @@ settings it already depends on.
 | What the rule stands for is the game's straight drop from Entry, stated as that | honest about the reversal | Claiming an orbit: an orbit says the opposite |
 | Committed at Progress 1, for good | a failure always lands, and lands short | Progress worked through the whole burn, as 0.23.0: a forward push in the throw would undo it, so one lost link could land it or leave it parked |
 | P by the sky rule laid on the map from the commanding dish: overhead the dish, the horizon the map's edge | every failure on the map; doing nothing lands near the base | The disc's sky rule at 5,100 m: the horizon at 2,550 m, past the edge from a central dish. A fixed radius: off the map from a dish near an edge |
-| P around the commanding dish, not the pad nearest it | the dish commands; straight over your dish is your dish; goal 6, near the player who burnt it | The pad nearest the dish (0.23.0): pads have no part in ground fire control, and a dish with no pad near it would land around one elsewhere |
 | The throw is the Δv after commitment times the fall's seconds | ballistics on the game's flat ground with no air, from a figure already derived | A metres-per-m/s setting of its own: no fact to derive it from. Stage 2's steer (T / 2 per m/s): a bound on steering during the fall, which nothing does now |
-| Orientation keeps one meaning, the push against the comet's travel, and the throw goes where it pushes | a chip written for 0.23.0 still commits with 0; one value, one meaning | A compass bearing after commitment: the same value would change meaning mid-burn |
-| The track is fixed at commitment | a burn cut short lands on a straight line, so short means between | Following the comet across the sky through the throw: a curved line, where short is not between |
-| The ground does not turn under the fall | the game's drop is straight down | 0.23.0's turn (15 degrees of the day on Mars), which belonged to the orbit |
 | The landing area is the map and a band to the game's world extent, square as the extent is | a wide band for a rough gas-only aim; every rocket comet at Standard and Long can be thrown clear of any base on the map | A band of each comet's own reach: only its outer rim breaks nothing, no room to aim. No edge at all: a light comet thrown 80 km in one pass, out of sight. The disc |
 | A throw past the edge lands on the edge, on its line | as stage 6 kept an out-of-reach landing at its reach along the line; overthrowing costs fuel, nothing more | Losing the comet past the edge: a punishment with no cause. Refusing the burn: the rule would know how the burn will end |
 | The map's size is read from the game, per world | LU: read per world | A setting: a second copy of a game fact |
 | The console comet's safe distance is the falling rocks' reach, not the 0.16 floor | a safe show (nothing breaks, no rock, no suit damage, outside the fire) that is seen | The 0.16 floor: small comets out of sight and big ones breaking windows. Where the wave stops throwing a player (50 kPa): 1e7 at 5.7 km, out of sight on every world |
 | `range=` held to sight, and safety first where both cannot hold | LU: where the player can see it, and a safe show | Sight first: a big comet inside its own fireball |
-| A preview honours `range=` | nothing a preview does reaches the world (the code above) | Keeping the safe distance for previews: a preview could never show a near view |
 | `OrbitSpeed` kept for the push before commitment | Progress is 0.23.0's, proven | Progress as the backward Δv alone: a second change to a proven rule for no goal |
 | `DiscRadiusMetres` retired | no shipped code without a use | Keeping it for the console comet's sight: the curvature gives that directly |
 
-### Open for LU
+### Proof (0.24.0)
 
-- **The reversal.** The rule stands for the game's straight drop, not an orbit. Is that story the one you want?
-- **The throw's direction.** Orientation 0 throws the comet back along its track; a compass bearing for the throw
-  would make the chip's job simpler and Orientation mean two things.
-- **Around the dish, not the pad.** It changes 0.23.0's decision that the disc is around the pad nearest the dish.
-- **The band.** To the game's world extent, 6,144 m past the terrain. On a full-size planet the biggest comet's
-  window-breaking reach is 7.85 km, which clears a base at the map's edge only on a diagonal; should the extent grow
-  with the planet's size, as the disc did?
-- **Light comets slide fast.** At full throttle a 1e5 comet's landing moves 240 m in a tick; the chip has to bring the
-  throttle down to place it. Precision is then the player's, not the comet's. Right?
-- **The console comet's safe show.** Small comets now land much nearer (1e5 at 610 m, was 2,000 m): at the safe
-  distance the wave is 200 kPa, so a player outdoors is pushed 6 to 12 m/s but not hurt, and the dust surge reaches
-  past them. Where the wave stops throwing a player (50 kPa) would need the comet out of sight from 1e7 up.
-- **Too big to be both safe and seen** (the Moon and Mimas from 1e7, Vulcan from about 3.6e7, every world at 1e9):
-  land out of sight, as proposed, or refuse.
-- **Out on the band.** Past the terrain the game draws no ground, and the terrain's own rim can hide a small comet's
-  fireball from a base; its cloud shows. A 1e5 comet thrown to the far edge of the band on the Moon is past where even
-  its cloud is seen from the far side of the map (6.1 km). How a landing out there looks is still for a rendered run.
-- **Where players can build.** Vulcan and Mimas have no play bounds, so a base can stand right at the voxel edge, and
-  Venus's file names Europa's region, so its bounds may not bind.
-- **Rig for big comets.** A 120 t or 128 t comet needs 5 engines to commit inside a pass and 8 to 10 to throw clear of
-  a central base: is that the right engineering job?
+`FireControl.Check` and `CometRules.Check` hold the rule at load and in `tools/PatchCheck`, which hands
+`FireControl` twenty wrong rules (thirteen new: a push to the right counted to the left, a longer throw landing
+nearer, a burn cut short thrown as far as its fuel would have taken it, a throw drifting off its line as the ground
+turns, a commitment point by the 0.23 disc, by the sine of the height, with east and north swapped, a commitment
+undone by a forward push, a throw counted before commitment, a throw that ignores the fall's seconds, a landing past
+the extent, a sideways push before commitment thrown, a throw along the track as 0.23's orientation was) and
+`CometRules` four more (a safe distance inside the falling rocks, a `range=` past sight honoured, a preview held to
+the safe distance, sight from the ground rather than a standing eye; the 0.16-floor wrong rule now adds the floor to
+the new distance). The save's check carries a committed and thrown burn, an uncommitted one and a 0.23 burn through
+a save and a load.
+
+In the game, for bt, written and not yet run:
+
+- `-CometFireControl`: the link cases as before; **A** a burn that commits and throws on 3 s, landing at the rule's
+  commitment point plus 50 m for every m/s along the bearing, the Map motherboard's icon in the last frame the
+  rule's; **B** the link lost mid-throw, landing on the line, short; **C** too short, parked; **H** committed as it
+  sets, starting down near the map's edge; **O** committed at the highest point of the highest pass to come,
+  starting down nearest the dish; **E** thrown outward past the edge, landing in the band with the zone pass hitting
+  nothing; **D** saved committed and mid-throw, the load carrying the burn on to land at the rule's point; the save
+  without the mod.
+- `-CometLand`: `down` committing and throwing from the origin, a comet thrown into the band where nothing breaks,
+  a throw the fuel cannot give refused, a fall across a save.
+- `-CometDebug`: `down` refused below the horizon (when the comet is down there), and a throw past the landing
+  area landing on its edge, on its line.
+- `-CometZones`: a console comet's safe distance at the rocks' reach, a `range=` past sight brought in to it, a
+  preview at its `range=`, a comet too big to be safe and seen at its safe distance out of sight with its line;
+  and the rocket comet thrown from the point under it onto a target.
+- `-CometSky` and Stage 8: the point under the comet from the dish; Stage 8's burn of A commits on the bearing back
+  along its track and is thrown toward the world's middle, both ends agreeing on the commitment point, the throw
+  and the landing at the server's clock.
+
+The commitment exactly overhead is the pure check's (a comet only passes exactly overhead by chance); `-CometFireControl`
+O commits at the highest pass it finds and judges the point against the rule.
 
 ## Near the impact
 
@@ -1056,9 +1140,10 @@ cost grows with area, is out unless it is cheap.
 
 ## Readouts
 
-On a Satellite dish, on the host where logic runs (0.23.0, *Ground fire control*): its order (Throttle,
-Orientation), the comet it holds a link with (CelestialHash), the watts reaching the nearest comet over what the
-link needs (Ratio), the burn's Progress, and the comet's Fuel, Mass and Thrust. Where it lands is shown on the Map
+On a Satellite dish, on the host where logic runs (0.23.0, *Ground fire control*): its order (Throttle, and
+Orientation, a compass bearing from 0.24.0), the comet it holds a link with (CelestialHash), the watts reaching the
+nearest comet over what the link needs (Ratio), the burn's Progress (1 once it has committed the comet), and the
+comet's Fuel, Mass and Thrust. Where it lands is shown on the Map
 motherboard, not read out: the chip is the maths. Fuel and Δv left for a comet in flight, and Δv still needed for
 its route, are not read out: the location panel's comet line shows them, and a comet in flight has no device of
 its own to carry them. The payload bay's readouts of stages 5 and 6 are gone.
@@ -1117,11 +1202,11 @@ section, `Celestial terraforming`.
 | CometSizeMultiplier | K on a Standard-size planet: a comet's gas, once the whole site is cut, as a multiple of the site's. The K in force follows the planet's size (`CelestialRules.SizeMultiplier`) | 5 | LU's rule that one site never delivers a third of a planet, read as a third of the air the planet needs before you can breathe outside without a suit. At Standard size (250,000 outdoor cells) that need is 125 mol per cell on Mars and 121 on the Moon (`BALANCE.md`), so a third is 10.08M mol for the Moon. The biggest ice site on Mars's or the Moon's map holds 2,785,190 mol (Density 8, Richness 3, Size 7: 116,050 units of 24 mol by the game's own sum, which it shows rounded to 100,000). At 70 % arriving, K x 0.7 x 2.785M under 10.08M gives K under 5.17: the largest whole K is 5. What a planet needs grows with its size and a site does not, so the K in force is this times the planet's size over 1/20, never under 1: Short (1/100) 1, Long (1/4) 25. The third then holds on every shipped size: Short 1.95M mol against 2.02M, Long 48.7M against 50.4M; `CelestialRules.Check` holds it at all three |
 | OrbitSeconds | real seconds for one orbit of a comet waiting at Entry, on every world; one pass per orbit | 372 | Phobos, the fastest body in Mars's sky, goes round it in 360 x 0.3189 / (687 x 4.494e-4) = 371.9 real seconds (its period, Mars's year, and Mars's sky clock `OrbitalSimulation.TimeScale`), and the Ground Telescope tracks it. A comet no faster across the sky stays trackable. Half the orbit, 186 s, is above the horizon (the game puts the observer at the planet's centre): long enough to read a telescope and burn. 3.2 passes in a 20 minute day. Each world's `Orbit.Period` is 372 x its own period x its TimeScale / 360 (`CelestialRules.OrbitPeriodDays`) |
 | OrbitInclinationDegrees | the orbit's tilt to the planet's equator; with the orbit time it sets how far the line moves between passes (the design's `LineShiftPerOrbit`, which is not a number of its own) | 60 | Between passes the ground turns 360 x 372 / 1,200 = 112 degrees (`CelestialRules.TurnPerOrbitDegrees`). A pad's zenith sits 90 - latitude from the planet's axis and the orbit's pole i from it, so over a day the angle between them sweeps from their difference to their sum, and passes go straight overhead when that sweep crosses 90 degrees, which is when i is at least the latitude (`CelestialRules.ClosestPass`). The shipped world farthest from its equator is Mimas, at -58.4; the next whole ten above it is 60, so every shipped world gets passes straight overhead. On Mars (13.5) a day's passes then come within 0 to 73.5 degrees of overhead at their highest, so the line's nearest point sweeps from the pad out to 0.41 R, 2.1 km |
-| DiscRadiusMetres | R in the sky rule, on a world drawn with curvature 0.3 (Mars, Venus); others take R x 0.3 / curvature | 5100 | **Far enough:** a landing aimed while the comet is in sight (above the horizon, so within R / 2 by the sky rule, where a telescope can follow it) must reach the safe distance of the biggest rocket comet, K x 3,048,381 mol (Europa's map's biggest site) = 15.2M mol, scale 2.09, safe distance 2,546 m (`COMET.md`). R / 2 at least 2,546 m, rounded up to the next 100 m, gives 5,100. **Near enough to be seen:** the terrain shader draws ground lower by 0.001 x ((d - 144) x 0.3)^2, so over unbroken ground a column H high at d is seen by a standing player (eye 1.8 m) while d is at most 144 + sqrt(1.8 / k) + sqrt(H / k), k = 9e-5. The show's column and cap reach 1,220 m per unit of scale (`CometShow`: plume 1,100 x scale, cap at plume plus radius 120 x scale). The smallest show (scale 0.4, 488 m) is seen out to 2,614 m, past R / 2 = 2,550 m, so every landing made with the comet in sight is seen; at the edge, 5,100 m, the column clears the drawn horizon from 2.6M mol up. The game's far clip does not bind: the show raises it to four times the impact's distance. **Past the voxel world's edge:** Mars2's terrain is 4,096 m across, so for a pad near its middle the disc beyond about 2 km is mostly past the edge, where nothing is built or stands and the impact takes the nearest edge's height (0.16.1); the half a tracked landing reaches lies mostly over the terrain. **More curved worlds:** the sight distance goes as one over the curvature, so R x 0.3 / curvature: 3,400 m on Vulcan (0.45), 3,060 m on the Moon and Mimas (0.5), 6,120 m on Europa (0.25) |
-| EntryWindowSeconds | how long a comet falls once its burn has brought it down; every player is warned as it starts | 50 | A landing rocket starts down at its leg's Δv, 400 m/s (2 x the map's OrbitDistance of 200), from the game's default re-entry height of 25,000 m (ReEntryProfile Low). Falling freely under Mars's gravity of 3.7 m/s^2 it reaches the ground in (-400 + sqrt(400^2 + 2 x 3.7 x 25,000)) / 3.7 = 50.6 s (`CelestialRules.FallSeconds`). Vulcan and Venus (gravity clamped to 5.5) 47.2 s, the Moon 56.1 s, Mimas 58.3 s: one figure, Mars's, rounded |
+| LandingExtentMetres | the landing area's half-width, metres from the middle of the map on either axis, never less than the map's own (0.24.0) | 8192 | The game's world extent: past 8,192 m from the origin on any axis the base game deletes everything at the next load (`WorldGrid.WORLD_EXTENTS`, 81,920 tenths of a metre, by `GameManager.DeleteOutOfBoundsObjects`). On every shipped world it leaves a band 6,144 m wide past the 4,096 m map. From a base anywhere on the map, the biggest rocket comet on a Long planet (53.3M mol landing, breaking windows out to 4,950 m) can be thrown to where it spares that base and still land inside: 2,048 + 4,950 = 6,998 m. It does not grow with the planet's size (LU). `FireControl.Check` holds the default to the extent and `CelestialRules.Check` the Long comet inside it. It replaces `DiscRadiusMetres` (5,100 m, stage 2 to 0.23.1: twice the biggest rocket comet's safe distance, shrunk with the drawn curvature and grown with the planet's size), which a world's file that recorded it keeps unread |
+| EntryWindowSeconds | how long a comet falls once its burn has brought it down; every player is warned as it starts; and from 0.24.0 how far a throw carries it, this many metres for every m/s | 50 | A landing rocket starts down at its leg's Δv, 400 m/s (2 x the map's OrbitDistance of 200), from the game's default re-entry height of 25,000 m (ReEntryProfile Low). Falling freely under Mars's gravity of 3.7 m/s^2 it reaches the ground in (-400 + sqrt(400^2 + 2 x 3.7 x 25,000)) / 3.7 = 50.6 s (`CelestialRules.FallSeconds`). Vulcan and Venus (gravity clamped to 5.5) 47.2 s, the Moon 56.1 s, Mimas 58.3 s: one figure, Mars's, rounded |
 | CometLinkWatts | the watts that must reach a parked comet for its engines to answer a Satellite dish (0.23.0) | 6000 | The game's own figure for its hardest contacts, the Large and Exotics traders, 6,000 to 8,000 W (`tradeables.xml` MinimumWattsToContact), the low end of the band. A dish puts its Setting times the game's angle multiplier on a contact, so at full power the Medium Satellite Dish (7,500 W at most) holds the link only within 7.2 degrees of the comet, the Large one (50,000 W) within 22.1 degrees, and the Small one (200 W) never: a dish has to follow the comet, and the player has to build and power one that can |
-| OrbitSpeed | a parked comet's speed in its orbit; a burn backward of all of it drops the comet straight down (0.23.0) | 400 | A rocket brought from Entry to the ground in the game starts down at its leg's Δv, 2 x the map's OrbitDistance of 200, straight down onto its pad with no drift (`Rocket.cs`): in the game's own terms all of an orbit's speed taken off is a vertical fall from it at 400 m/s. Phobos's real orbital speed, 2.14 km/s, would make every burn six times longer than a pass |
-| DeorbitDeltaV | the backward Δv that brings a parked comet down at all when its burn ends (0.23.0) | 108.5 | A round orbit of radius r over a planet of radius R comes down once its speed is cut to sqrt(2 R / (r + R)) of itself. The parked orbit is Phobos's, 9,376 km (`celestialbodies.xml`), over Mars's radius, 3,389.5 km (a real figure: the game has none): 400 x (1 - sqrt(2 / 3.766)) = 108.5. The rule takes the radius ratio back from the two settings, 2 / (1 - D / V)^2 - 1, so changing either moves where along its path a burn lands (`FireControl.Check` holds the defaults to this) |
+| OrbitSpeed | a parked comet's speed in its orbit (0.23.0); from 0.24.0 only how much a push to the side of its track before it is committed wastes | 400 | A rocket brought from Entry to the ground in the game starts down at its leg's Δv, 2 x the map's OrbitDistance of 200, straight down onto its pad with no drift (`Rocket.cs`): in the game's own terms all of an orbit's speed taken off is a vertical fall from it at 400 m/s. Phobos's real orbital speed, 2.14 km/s, would make every burn six times longer than a pass |
+| DeorbitDeltaV | the backward Δv that commits a parked comet to coming down (0.23.0) | 108.5 | A round orbit of radius r over a planet of radius R comes down once its speed is cut to sqrt(2 R / (r + R)) of itself. The parked orbit is Phobos's, 9,376 km (`celestialbodies.xml`), over Mars's radius, 3,389.5 km (a real figure: the game has none): 400 x (1 - sqrt(2 / 3.766)) = 108.5. `FireControl.Check` holds the default to this. Until 0.24.0 the rule took the radius ratio back from the two settings to work out where along its path a burn landed |
 | GroundZeroMetresAt1e6 | r0 at 1e6 mol; the zones grow from it with the cube root of the moles | 186 | The wave rule (`COMET.md` section 3), dP = 400 x (n / 1e7)^(2/3) x (2000 / d)^2 kPa. The strongest limit any structure has is the Reinforced Wall's 10,000 kPa; at 1e6 mol the wave passes it inside d = 2000 x sqrt(400 x 0.1^(2/3) / 10,000) = 185.7 m. Ground zero, where everything goes whatever its limit, is where the wave already breaks everything. A fixed peak's distance goes as n^(1/3), so the zones' cube root is the wave's own |
 | FireballHeatFactor | how far the fireball's heat reaches, as a multiple of the fireball drawn from the comet's yield; above 1 the fireball is drawn as far as its heat | 1 | What is seen burning and what burns agree: the heat reaches exactly as far as the fireball is drawn, its largest radius by Glasstone and Dolan's 180 W^0.4 ft for a surface burst (`CometYield.FireballLawMetres`), 625 m at 1e6 mol and 1,570 m at 1e7. It replaces stage 2's FireballRadiusFactor (2.24 x r0, where the wave falls to the full-force push), which the drawn fireball is 1.3 (1e5) to 2.4 (1e9) times (decisions, stage 7) |
 | DebrisRadiusFactor | the reach of the falling rocks as a multiple of r0 | 7.07 | Where the wave falls to 200 kPa, the weakest limit that breaks (ordinary windows and glass doors, `COMET.md`) and where the hard push starts (`CometRules.ThrownHardKPa`): sqrt(10,000 / 200) = 7.071 times r0, 1,315 m at 1e6 mol. No rock does harm outside the ground the wave already damages. It stays wider than the drawn fireball at every size up to the wave's cap (1.3 times at 1e9), and the show throws its rocks to exactly this edge (`COMET.md`, "Against the damage") |
@@ -1136,8 +1221,9 @@ Fixed, not settings, because they are game facts: the Pumped Gas engine's 16.39 
 500 kg, the 2:1 methane to oxygen burn (`Combustion.ResultMethaneOxygen`), the gases' molar masses
 (`Mole.MolarMass`), each world's curvature, sky clock and day. `tools/PatchCheck` reads the game's own molar
 masses and burn ratio from the installed game and checks the worked examples above against them. `CorrectionMetresPerDeltaV`
-(the reserve's steering, stage 2 to 0.22.6) is gone in 0.23.0: nothing steers in the fall. A world's file that
-recorded it keeps the entry unread.
+(the reserve's steering, stage 2 to 0.22.6) is gone in 0.23.0: nothing steers in the fall. `DiscRadiusMetres` (the
+landing disc, stage 2 to 0.23.1) is gone in 0.24.0. A world's file that recorded either keeps the entry unread.
+Each world's map size is a game fact too, read from the game (`VoxelConstants.Offset`).
 
 ## Decisions made while building
 
@@ -1150,8 +1236,8 @@ in *What it is judged against*.
 | A comet weighs by the game's molar masses (water 108 g/mol), so it is about six times heavier than this design first assumed | 4, the game's own pieces: a rocket's fuel weighs by the same figures, and a comet flies by the rocket's rule | Physical molar masses (water 18): a comet and the rocket feeding it would weigh their gas by two different rules |
 | A whole comet is 1,000 Cut cycles (0.1 % a cycle), not 10 cycles (10 %) | LU's "more work at the site makes a bigger comet"; 4, the game's mining and head wear | 10 %: a whole comet in about 90 s, a head barely worn, so the work never decides anything |
 | K = 5, from the third-of-a-planet rule at Standard size and the site's true contents | LU's rule that one site never delivers a third of a planet | K = 6 from the 100,000 units the game shows: the site really holds 116,050, and K = 6 brings 16 % over the third. Not decided: on Short the rule holds only at K = 1; that is LU's call with the default planet size |
-| The disc shrinks with the world's drawn curvature | 3, never out of sight, on every world | One radius everywhere: on Vulcan and the Moon most of the disc's far half would be below the drawn horizon. Cost: there, the biggest comets' safe distance lies beyond the tracked half and needs reserve to reach |
-| R = 5,100 m, twice the biggest rocket comet's safe distance | 1, a tracked landing can be made at a safe distance; 3, every tracked landing is seen; 2, a blind burn often lands near the pad | The 8 km of the earlier table: a blind burn near the base far less likely, and small comets out of sight at the edge |
+| The disc shrinks with the world's drawn curvature (retired in 0.24.0 with the disc; its sight rule lives on in the console comet's `CometRules.SeenMetres`) | 3, never out of sight, on every world | One radius everywhere: on Vulcan and the Moon most of the disc's far half would be below the drawn horizon. Cost: there, the biggest comets' safe distance lies beyond the tracked half and needs reserve to reach |
+| R = 5,100 m, twice the biggest rocket comet's safe distance (retired in 0.24.0 with the disc) | 1, a tracked landing can be made at a safe distance; 3, every tracked landing is seen; 2, a blind burn often lands near the pad | The 8 km of the earlier table: a blind burn near the base far less likely, and small comets out of sight at the edge |
 | The orbit's tilt is the setting, and the line's shift between passes follows from it and the day | the approved mechanic: the line comes from the comet's real place in the game's sky | A line-shift number of its own: it would move the line by a rule the sky does not follow, so the telescope and the line would disagree |
 | 60 degrees of tilt | 1 and 6: every shipped world's pad gets passes straight overhead, so the line can be brought to any part of the disc near the pad | An equatorial orbit: off the equator no pass ever comes overhead, and the line hardly moves from pass to pass |
 | 372 s an orbit, Phobos's | 1: trackable by the Ground Telescope, as Phobos is; a pass in view for three minutes | 120 s, for a line that moves only 36 degrees a pass: the comet would cross the sky three times faster than anything the game shows |
@@ -1399,6 +1485,11 @@ dish multiplier, called from the installed game, is the rule's every quarter deg
 -CometFireControl`, is written and not yet run, nor are the comet runs it changed (`-CometSky`, `-CometLand`,
 `-CometZones`, `-CometDebug`, Stage 8); they are for bt.
 
+**0.24.0, landing on and off the map:** proof (1) holds: `FireControl.Check` and `CometRules.Check` at load and in
+`tools/PatchCheck` with their wrong rules (*Landing on and off the map*, "Proof (0.24.0)"), and the save's check with
+a committed burn, an uncommitted one and a 0.23 one. Proof (2) is written for every comet run whose landing changed
+and is not yet run; it is for bt.
+
 Stage 8 is the multiplayer proof, `tools/Stage8` (0.22.1), written, not yet run: a dedicated server and a rendered
 client of their own on bt, judged line by line (`tools/Stage8/README.md`). Building it confirmed, from the code,
 that a console comet on a dedicated server was aimed from the scene's main camera, which a batch-mode scene keeps
@@ -1477,7 +1568,7 @@ comet rule, does at the end of the slow part it skips:
 | `terraform comet rocket <n> [<site>\|entry] fill` | tops up the rocket's fuel tanks with 2:1 methane and oxygen, empty ones too; on the pad as well | the game's own `rocket refuel` figure, 30 MPa counted at 215 K, of the premix the Fuel action takes |
 | `terraform comet arrive <id>` | a comet in flight reaches Entry now, with the fuel the rule leaves it, and parks in the sky | its flight moved to the end the rule gives it, as if it had set off that long ago; every machine settles it as it settles any flight. A comet the rule runs dry is refused, with where it runs out |
 | `terraform comet arrive <id> strand` | a comet that runs dry stops now where its fuel would run out, for good | the same, to where the rule strands it |
-| `terraform comet down <id> [<backward m/s> [<sideways m/s>]]` | a parked comet comes down now as a burn of that much would bring it, from the pad nearest the world's origin; straight down by default | a dish's burn ending now (*Ground fire control*): the fuel the rocket rule says that Δv costs is spent, and it lands where the rule puts that burn. Refused for a burn that would not bring it down, fuel that cannot give it, a comet burning, or another coming down |
+| `terraform comet down <id> [<throw m/s> [<bearing>]]` | a parked comet that is up in the sky is committed now, laid on the map from the world's origin, and thrown that fast on that compass bearing; by default not thrown, so it lands at the point under it | a dish's burn ending now (*Landing on and off the map*): the fuel the rocket rule says committing it and the throw cost is spent, and it lands where the rule puts that burn. Refused below the horizon, for fuel that cannot give it, a comet burning, or another coming down |
 
 What every situation starts from, in a creative world:
 
@@ -1561,16 +1652,16 @@ What every situation starts from, in a creative world:
 | Step | Do |
 |---|---|
 | Build | as for tracking, with a chip or logic writers for the dish's Throttle and Orientation, and a power supply for the dish's whole Setting while it burns |
-| Commands | a comet parked at Entry and well up in the sky; the dish pointed at it (Ratio 1 or more); Throttle 100 and Orientation 0, then Throttle 0 |
-| Check | Progress rises, Fuel falls; once Progress passes 1 the Map motherboard's icon says where it lands if the burn ends now; at Throttle 0 every player is warned and it lands there 50 s later. Throttle 0 before Progress 1 leaves it parked with less fuel; turning the dish away ends the burn as Throttle 0 does |
-| Skip it | `terraform comet down <id>` (straight down), or `terraform comet down <id> <backward> <sideways>` for a shallower or angled fall |
+| Commands | a comet parked at Entry and well up in the sky; the dish pointed at it (Ratio 1 or more); Throttle 100 and Orientation the compass bearing straight back along the way the Map motherboard's point under it slides; once Progress reads 1, Orientation the bearing to throw it on; then Throttle 0 |
+| Check | Progress rises, Fuel falls; until it reads 1 the Map motherboard's icon says where it will start down; from then on where it lands if the burn ends now, 50 m further for every m/s thrown; at Throttle 0 every player is warned and it lands there 50 s later. Throttle 0 before Progress 1 leaves it parked with less fuel; turning the dish away ends the burn as Throttle 0 does |
+| Skip it | `terraform comet down <id>` (it lands at the point under it, from the world's origin), or `terraform comet down <id> <throw> <bearing>` to throw it |
 
 ### Impact zones
 
 | Step | Do |
 |---|---|
 | Build | structures out from where the comet will land: in ground zero, in the fireball, in the falling rocks, out in the wave (the radii for its size are in *Near the impact*) |
-| Commands | bring a rocket comet down as above, aimed beside them; `terraform set MaxDamagingRocks <n>` sets the cap on rocks that hit |
+| Commands | bring a rocket comet down as above, thrown to land beside them (from the point under it to them: the throw is the distance over 50 s, on the bearing toward them); `terraform set MaxDamagingRocks <n>` sets the cap on rocks that hit |
 | Check | what stands, breaks, burns or is hit by a rock against *Near the impact*'s table; the log's `[TR comet] event N impact at ...` line says what the pass found |
 
 ### The console comet
@@ -1579,7 +1670,7 @@ What every situation starts from, in a creative world:
 |---|---|
 | Build | nothing |
 | Commands | `terraform comet 1000000 CarbonDioxide` where you look, `turn=<deg>` and `range=<m>` to move it, `K=<kelvin>` for its gas's temperature, `preview` to see it without its gas; `terraform comet stop` ends a show |
-| Check | the show, the wave and the gas (`terraform status`); it never comes down nearer a structure or player than is safe for its size, so it cannot stand in for the impact zones close in |
+| Check | the show, the wave and the gas (`terraform status`); it never comes down nearer a structure or player than is safe for its size (the falling rocks' reach), so it cannot stand in for the impact zones close in, and no further than its fireball is seen unless it must (the reply says so); a preview with `range=` lands there |
 
 ### Staging verbs, as built (0.22.5)
 
@@ -1593,7 +1684,7 @@ What every situation starts from, in a creative world:
 | `arrive` moves the flight's start back by the whole flight, and lets the frame's settling park it | one way a flight ends, the rule's, the same on every machine and in the save | Writing the comet as parked: a second way for a flight to end, with its fuel and its start for clients and saves to be told separately |
 | A comet that runs dry is never brought to Entry; `strand` stops it where it runs out | LU's "no rescue if it runs dry" | Parking it anyway: a debug verb that makes a plan work that the rule says fails |
 | Rockets are numbered by the game's id | the numbers hold while no rocket is built or lost; a rocket's name has spaces | By name: the console splits arguments at spaces |
-| `down` (0.23.0) is a burn ending now, its Δv given backward and to the right, at full throttle from the fuel the comet has, from the pad nearest the world's origin | it lands through the same landing a dish's burn ends in, by the same rule | A burn of that much from a dish: the verb is for staging what follows the burn, and needs no dish |
+| `down` (0.23.0) is a burn ending now, its Δv given backward and to the right, at full throttle from the fuel the comet has, from the pad nearest the world's origin; from 0.24.0 a burn committing the comet straight back from the world's origin and throwing it at a speed on a bearing (*Landing on and off the map*, decisions) | it lands through the same landing a dish's burn ends in, by the same rule | A burn of that much from a dish: the verb is for staging what follows the burn, and needs no dish |
 
 `tools/LiveCheck/run.ps1 -CometDebug` is the in-game proof (`VERIFICATION.md`), for bt.
 
@@ -1661,6 +1752,15 @@ Off:
 - The drawn fireball rises with the cloud from the first second, so its foot on the ground reaches only 0.89 R
   (1e5) to 0.23 R (1e9) of the heat zone, which is its largest radius aloft. Holding the ball on the ground through
   its growth would make the foot reach R; a look change, LU's call.
-- On a Long planet the disc is now 8,852 m (stage 7's safe distance), so a blind burn lands near the pad less
-  often than the 5,450 m disc had it; LU's to revisit with the default planet size.
+- The bearing a dish takes is the warning's and the telescope's, north +z; the game's own helmet compass shows the
+  player's facing plus 180 (`PlayerStateWindow`), so a player steering by the helmet's number reads 180 degrees off.
+  LU's call whether chips and the docs should say so, or the bearing follow the helmet.
+- Landing on and off the map (0.24.0) has not been played or run live: the commitment, the throw, the band, the
+  console comet's new safe distance and sight, and the 0.23 save path are proven by the pure checks only until bt
+  runs `-CometFireControl`, `-CometLand`, `-CometDebug`, `-CometZones`, `-CometSky` and Stage 8.
+- How a landing out on the band looks (past the terrain the game draws no ground, and the terrain's own rim can hide
+  a small comet's fireball from a base) is still for a rendered run.
+- Where players can build: Vulcan and Mimas have no play bounds, so a base can stand right at the voxel edge, and
+  Venus's file names Europa's region, so its bounds may not bind. A dish standing off the map lays the point under
+  the comet from the nearest point on it.
 - What the players' heat, kill and rocks look like from a player's seat: stage 8.

@@ -62,16 +62,41 @@ exception: its fall is saved, and its event is made again at the load (below, an
 
 The host picks the impact point. It starts from where the host is looking, turned by `turn=` if given, at
 `range=` if given. It must be at least the **safe distance** from every structure and every player in the
-world:
+world (0.24.0, `COMET-ROCKETS.md`, "Landing on and off the map"):
 
-- safe distance = 1,500 m + 500 m x the comet's scale (`CometRules.Scale`, the log scale the 0.16 show was drawn at),
-  and never less than 1.25 times the larger of the drawn fireball and ground zero (`CometRules.SafeDistance`), so
-  nobody stands in what is drawn burning or in what the impact destroys (0.22.0): 1,750 m at 1e4 mol, 2,000 m at
-  1e5, 2,250 m at 1e6, 2,500 m at 1e7; from 1.97e7 mol the fireball sets it, 3,276 m at 3.6e7, 4,929 m at 1e8,
-  12,382 m from 1e9 up;
+- safe distance = the falling rocks' reach (`DebrisRadiusFactor` times ground zero, where the wave falls to the
+  200 kPa the weakest window takes), and never less than 1.25 times the larger of the drawn fireball and ground
+  zero (`CometRules.SafeDistance`): nothing breaks there, no rock comes down, no suit is damaged (that starts above
+  200 kPa) and nobody stands in what is drawn burning or in what the impact destroys. 283 m at 1e4 mol, 610 m at
+  1e5, 1,315 m at 1e6, 2,833 m at 1e7, 4,342 m at 3.6e7, 6,104 m at 1e8, 13,150 m from 1e9 up. The rocks' reach
+  is 1.33 (1e9) to 2.86 (1e4) times the drawn fireball, so with the shipped zones it sets the distance at every size.
+  Until 0.24.0 it was at least 1,500 m + 500 m x the comet's 0.16 log scale, which landed small comets out of sight
+  and let a 1e7 comet's wave break windows at its safe distance;
+- **seen**: the terrain is drawn lower by 0.001 x ((d - 144) x curvature)^2, so from a standing player's eye
+  (1.8 m) the top of the fireball, its largest radius H, is above the drawn ground out to
+  144 + sqrt(1.8 / k) + sqrt(H / k), k = 0.001 x curvature^2 (`CometRules.SeenMetres`); a world drawn flat sees
+  everything;
+- `range=` is honoured from the safe distance out to where the fireball is seen: nearer comes out to the safe
+  distance, further comes in to where it is seen, and the reply says which;
+- where the safe distance is past where the fireball is seen, safety wins: it lands at the safe distance and the
+  reply says its fireball is below the horizon from here and only its cloud will show;
 - if the point is too close to anything, it moves outward along the same bearing, then tries other bearings,
-  until it fits;
-- a `range=` that is too close is moved out, and the reply says so.
+  until it fits, out to 20 km; landing past where its fireball is seen, the reply says so;
+- a **preview** with `range=` lands there as asked, 300 m to 20 km, with no safe-distance search and no approach
+  check: it does nothing that reaches anything (no zones, no push, no suit damage, no gas). A preview with no
+  `range=` lands where the real comet would.
+
+| Comet | Safe distance | Fireball seen to: Mars, Venus | Vulcan | Moon, Mimas | Europa |
+|---|---|---|---|---|---|
+| 1e4 mol | 283 m | 1,335 m | 938 m | 859 m | 1,573 m |
+| 1e5 mol | 610 m | 1,949 m | 1,347 m | 1,227 m | 2,310 m |
+| 1e6 mol | 1,315 m | 2,922 m | 1,996 m | 1,811 m | 3,477 m |
+| 1e7 mol | 2,833 m | 4,463 m | 3,024 m | 2,736 m: out of sight | 5,327 m |
+| 3.6e7 mol | 4,342 m | 5,683 m | 3,837 m: out of sight | 3,468 m: out of sight | 6,791 m |
+| 1e8 mol | 6,104 m | 6,907 m | 4,653 m: out of sight | 4,202 m: out of sight | 8,260 m |
+| 1e9 mol | 13,150 m | 10,780 m: out of sight | 7,235 m: out of sight | 6,526 m: out of sight | 12,907 m: out of sight |
+
+Calculated from the wave and yield laws (`tools/PatchCheck` prints the safe distances), not measured.
 
 The approach path is checked for the same distance, so the comet never passes low over a base.
 
@@ -84,20 +109,13 @@ Its peak overpressure there, in kPa:
 dP(d) = 400 x (moles / 1e7)^(2/3) x (2000 / d)^2
 ```
 
-That gives, at the safe distance (where the nearest base is at most):
-
-| Comet | Safe distance | dP there | Breaks |
-|---|---|---|---|
-| 1e5 mol, small | 2,000 m | 19 kPa | nothing |
-| 1e6 mol, medium | 2,250 m | 68 kPa | nothing |
-| 1e7 mol, large | 2,500 m | 256 kPa | 200 kPa windows and glass doors |
-| 1e8 mol, huge | 4,929 m | 306 kPa | also composite walls (300) |
-| 1e9 mol, largest | 12,382 m | 225 kPa | 200 kPa windows and glass doors |
-
-Reinforced windows and walls (8,000 kPa and up) hold against every comet at the safe distance. A base
-further away than the nearest allowed point gets less: the peak falls with the square of the distance. Until
-0.22.0 the safe distance was the log scale's alone and the two largest rows read 2,750 m (982 kPa: also shutters
-and hatches) and 3,000 m (3,830 kPa: also airlocks); the drawn fireball then covered the nearest allowed point.
+At the safe distance (where the nearest base is at most) the wave peaks at 199.3 kPa for every size, since the
+safe distance and the wave both go as the cube root of the moles: just under the 200 kPa the weakest window takes,
+so nothing breaks there, and a player outdoors is pushed 6 to 12 m/s (section 5) but not hurt. A base further away
+gets less: the peak falls with the square of the distance. From 0.22.0 to 0.23.1 the safe distance was 1,500 m +
+500 m x the 0.16 log scale, at least 1.25 times the drawn fireball: 19 kPa at 1e5 mol's 2,000 m, 68 at 1e6's 2,250 m,
+256 kPa (windows broken) at 1e7's 2,500 m and 306 kPa (composite walls too) at 1e8's 4,929 m. Before 0.22.0 the two
+largest rows read 2,750 m (982 kPa) and 3,000 m (3,830 kPa), the drawn fireball over the nearest allowed point.
 
 This is a game rule, not a physical model. A real blast of this energy at these distances is a few kPa, and
 the game's windows take 200. It also ignores the planet's air, so a thin-aired Mars feels it as much as Venus
@@ -166,7 +184,8 @@ Everything goes through the game's mixer, so the player's volume settings, pausi
 around the player all apply as for any game sound. How loud it is follows the wave's peak where the listener is
 when the show starts (`CometRules.Loudness`, 0.22.0): full where the wave throws a player (50 kPa), and below
 that as loudness goes with sound pressure, to the 0.6 (Stevens' power law: half as loud for every 10 dB less),
-never under a tenth. From the console safe distance a 1e4 comet is 0.26 as loud, 1e5 0.55, 1e6 and up full.
+never under a tenth. From the console safe distance every comet is heard in full: the wave there is 199 kPa, past the
+50 kPa that throws a player (0.22.0 to 0.23.1, at the older safe distance, a 1e4 comet was 0.26 as loud and 1e5 0.55).
 Two routes:
 
 - **Through the air** (the External group): roar, crack, boom, gust, glass. The air around the listener
@@ -390,13 +409,16 @@ sky.
 ## Comets brought down by rocket (0.21.0)
 
 A comet parked at Entry is brought down by a burn: a Satellite dish's (`COMET-ROCKETS.md`, "Ground fire control",
-0.23.0; a rocket's Deorbit until then, "As built (stage 6)"). Its impact is this event, with these differences:
+0.23.0, and "Landing on and off the map", 0.24.0; a rocket's Deorbit until then, "As built (stage 6)"). Its impact
+is this event, with these differences:
 
-- **Where it lands** is the burn's landing. Section 2's safe distance, its search and its approach check are the
-  console command's alone: a rocket comet can land on a base, the player's own included (LU's decision).
+- **Where it lands** is the burn's landing: where it was committed, moved by the throw since, on the map or in the
+  band past its edge. Section 2's safe distance, its search and its approach check are the console command's
+  alone: a rocket comet can land on a base, the player's own included (LU's decision).
 - **When**: the burn's end starts a fall of `EntryWindowSeconds`; the event starts 15 s before its end, so the
   comet shows and lands as the console comet does, and every player was warned as it started to fall.
-- **The way in** is along the impact's bearing from the pad, outward, at the console comet's 24 degrees.
+- **The way in** is along the line from the commanding dish to the impact, outward, at the console comet's 24
+  degrees (0.24.0; along the impact's bearing from the pad until then).
 - **Its size** is the moles that reach the planet for an ice comet, and the moles of air it takes for a mineral
   comet, which shows no reaction.
 - **The gas** is not the show's: the fall delivers it on the host at its end, an ice comet's gas in and a mineral

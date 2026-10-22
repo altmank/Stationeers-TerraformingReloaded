@@ -78,7 +78,7 @@ Nothing they see is wrong in the host's simulation, and nothing they do can chan
   (`docs/COMET.md` section 1), for a player who joins during one or missed its own message.
 - **The Celestial terraforming settings.** Then come all of the host's Celestial terraforming settings,
   a count and then each value, 4 + 8 bytes a setting (132 bytes for the sixteen). The joining player's
-  game works out a comet's orbit, the sky rule's disc and whatever else it shows of a comet from them.
+  game works out a comet's orbit, the landing area and whatever else it shows of a comet from them.
   Each is checked against its range, declared once beside its key (`Comets.CelestialSettings`); one
   outside it keeps the player's own for that setting, and a count that is not this build's is not read.
 - **The comets on the space map.** Last comes every comet on the map, each as the state it is in or set
@@ -98,9 +98,13 @@ Nothing they see is wrong in the host's simulation, and nothing they do can chan
   bays' targets, every Satellite dish holding a link with a parked comet (the dish, the comet, its Throttle and
   Orientation, the pad nearest it, 52 bytes a link); after the falls, every burn under way (the comet, the
   commanding dish, its throttle and orientation, the pad, what the burn had given and spent when its segment
-  began, and when that went on the shared clock, 108 bytes a burn). A reader that does not know the byte ignores
-  the list. A burn starting, taking a new segment or ending sends the list at once; while a rocket action changes
-  a comet every tick (Cut, Fuel, Burn), or a dish's link changes, the host sends the list at most every 2 s.
+  began, and when that went on the shared clock, 108 bytes a burn), and 6 from 0.24.0 (landing on and off the
+  map): a link carries where its dish stands in place of the pad, its Orientation a compass bearing, and a burn
+  its compass bearing, where its commanding dish stands, the comet's track when its stretch began, whether the
+  burn has committed the comet and where and when, and the throw since, east and north (165 bytes a burn). A
+  reader that does not know the byte ignores the list. A burn starting, committing its comet, taking a new
+  stretch or ending sends the list at once; while a rocket action changes a comet every tick (Cut, Fuel, Burn), or
+  a dish's link changes, the host sends the list at most every 2 s.
 - **Whether comets are on.** Last, one byte: the host's `CometsEnabled` for its world. A joining player's game
   shows and offers comets only once the host's planet has arrived with it on; its own config never turns them
   on. Layout 8, 0.22.5 on.
