@@ -164,52 +164,6 @@ namespace TerraformingReloaded.Comets
             return new TelescopeAim(bearing.Azimuth, Math.Max(0.0, Math.Min(90.0, vertical)), bearing.Height >= 0.0);
         }
 
-        /// <summary>
-        /// Real seconds from sky time <paramref name="simulationTime"/> until the comet is next at its highest
-        /// above the horizon, within <paramref name="withinSeconds"/>; NaN if it is not. Its height is followed
-        /// a degree of its orbit at a time, and the top it passes is then found to a millisecond. A top it is
-        /// at or has just passed is now, 0.
-        /// </summary>
-        public virtual double NextHighestSeconds(SkyFrame frame, SkyOrbit orbit, double simulationTime, double withinSeconds)
-        {
-            double orbitSeconds = CelestialRules.OrbitRealSeconds(orbit.PeriodDays, frame.PeriodDays, frame.TimeScale);
-            if (!(orbitSeconds > 0.0) || !(frame.TimeScale > 0.0) || double.IsInfinity(orbitSeconds))
-            {
-                return double.NaN;
-            }
-            double step = orbitSeconds / 360.0;
-            int steps = (int)Math.Min(100000.0, Math.Ceiling(withinSeconds / step));
-            double HeightAt(double seconds) => BearingOf(CometDirection(frame, orbit, simulationTime + seconds * frame.TimeScale)).Height;
-            double before = HeightAt(-step);
-            double here = HeightAt(0.0);
-            for (int k = 0; k <= steps; k++)
-            {
-                double next = HeightAt((k + 1) * step);
-                if (here > before && here >= next && here > 0.0)
-                {
-                    double low = (k - 1) * step;
-                    double high = (k + 1) * step;
-                    while (high - low > 1e-3)
-                    {
-                        double a = low + (high - low) / 3.0;
-                        double b = high - (high - low) / 3.0;
-                        if (HeightAt(a) < HeightAt(b))
-                        {
-                            low = a;
-                        }
-                        else
-                        {
-                            high = b;
-                        }
-                    }
-                    return Math.Max(0.0, 0.5 * (low + high));
-                }
-                before = here;
-                here = next;
-            }
-            return double.NaN;
-        }
-
         /// <summary>What the Ground Telescope reads as the True Anomaly of a body at this anomaly: the anomaly less whole turns, its sign kept (CelestialBody.GetWrappedTrueAnomaly).</summary>
         public static double TrueAnomalyReading(double anomalyDegrees) => anomalyDegrees % 360.0;
 
@@ -236,8 +190,7 @@ namespace TerraformingReloaded.Comets
         /// <summary>
         /// The rules worked through on cases with known answers, worked out by hand from the game's code: the
         /// rotations Unity's way, the scene rotation, the day's angle, an orbit's place and pole, a bearing, a
-        /// telescope's angles, and the time to a comet's highest on an orbit whose answer is exact. Returns the
-        /// first case that does not hold, or null.
+        /// telescope's angles. Returns the first case that does not hold, or null.
         /// </summary>
         public static string Check(CometSkyRules rules)
         {
@@ -383,26 +336,6 @@ namespace TerraformingReloaded.Comets
                 return "the telescope's Horizontal is not the bearing, its Vertical not the angle down from straight up, or it is said to look below the horizon";
             }
 
-            // ---- the next highest. A sky that does not turn, with its axis along the frame's y at the pole, is
-            // no rotation at all, so a polar orbit of node 0 is seen at -(cos u, sin u, 0): highest, straight up,
-            // at u = 270. Once round in 372 s, so from anomaly a the top is (270 - a) / 360 x 372 s away, the next
-            // round's once it has passed.
-            SkyFrame pole = new SkyFrame(SkyVector.Up, 90.0, 0.0, 0.0, 1e12, false, 1.0, 1.0);
-            foreach (var (start, seconds) in new[] { (0.0, 279.0), (200.0, 70.0 / 360.0 * 372.0), (300.0, 330.0 / 360.0 * 372.0), (100.0, 170.0 / 360.0 * 372.0), (270.0, 0.0) })
-            {
-                SkyOrbit circling = new SkyOrbit(372.0 / 360.0, 90.0, 0.0, 0.0, 1.0, start);
-                double found = rules.NextHighestSeconds(pole, circling, 0.0, 1000.0);
-                Bearing top = rules.BearingOf(rules.CometDirection(pole, circling, found));
-                if (!(Math.Abs(found - seconds) < 0.01) || top.Height < 89.9)
-                {
-                    return string.Format(c, "a comet {0} degrees round its orbit is next at its highest in {1:0.###} s at height {2:0.###}, expected {3:0.###} s straight up",
-                        start, found, top.Height, seconds);
-                }
-            }
-            if (!double.IsNaN(rules.NextHighestSeconds(pole, new SkyOrbit(372.0 / 360.0, 90.0, 0.0, 0.0, 1.0, 0.0), 0.0, 100.0)))
-            {
-                return "a highest point further away than the search is reported";
-            }
             return null;
         }
 

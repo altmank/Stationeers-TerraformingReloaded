@@ -41,6 +41,8 @@ namespace TerraformingReloaded.LiveCheck
     ///              as if sent the rule's seconds ago, and in the sky with the rule's orbit; comet N, sent the
     ///              same way, arrives by itself and must stand the same; comet D, short of fuel, is refused
     ///              with where it strands, and with strand stops where the rule says;
+    ///   down       comet W, parked, brought down with terraform comet down: falling at once, straight down by
+    ///              the orbit's whole speed, on the fuel the rocket rule says that costs, and it lands;
     ///   save       the rocket is moved to the mineral site and the world saved.
     /// Phase "load": the rocket at the same node, idle; V and N parked with the same fuel and back in the sky,
     /// D stranded at the same share; then one Cut cycle at the mineral site by the moved rocket, by the rule.
@@ -57,7 +59,7 @@ namespace TerraformingReloaded.LiveCheck
         private readonly Func<string[], string> _command;
         private readonly bool _load;
 
-        private enum Stage { Setup, Moved, GameTrip, Filled, Arrived, Natural, Stranded, Offing, Off, Saving, Loaded, Cut, Done }
+        private enum Stage { Setup, Moved, GameTrip, Filled, Arrived, Natural, Stranded, Downing, DownLanding, Offing, Off, Saving, Loaded, Cut, Done }
 
         private Stage _stage = Stage.Setup;
         private double _stageClock;
@@ -198,6 +200,12 @@ namespace TerraformingReloaded.LiveCheck
                     break;
                 case Stage.Stranded when _frames > 3:
                     Stranded();
+                    break;
+                case Stage.Downing when _frames > 3:
+                    Downing();
+                    break;
+                case Stage.DownLanding:
+                    DownLanding();
                     break;
                 case Stage.Offing when _frames > 3:
                     Offing();
@@ -582,6 +590,63 @@ namespace TerraformingReloaded.LiveCheck
             {
                 return;
             }
+            _w = MakeAndSend("100", "4", "20000", out _);
+            Cmd("arrive", _w.ToString(C));
+            Next(Stage.Downing);
+        }
+
+        // ---- down ---------------------------------------------------------------------------------------
+
+        private int _w;
+        private double _wFuel;
+
+        /// <summary>Comet W, parked and in the sky, brought down straight: falling at once, on the rocket rule's fuel for the orbit's whole speed.</summary>
+        private void Downing()
+        {
+            CometView w = CometMap.Views().FirstOrDefault(v => v.Id == _w);
+            if (w.State != MapCometState.Arrived || CometSkyBodies.For(_w) == null)
+            {
+                Overdue("comet " + _w + " parked and in the sky");
+                return;
+            }
+            _wFuel = w.FuelLeft;
+            string answer = Cmd("down", _w.ToString(C));
+            LandingView l = CometLand.Falling().FirstOrDefault(x => x.CometId == _w);
+            double speed = TerraformingReloaded.Effective.Celestial.OrbitSpeed;
+            double rule = l.CometId == _w ? CelestialRules.Shipped.DeltaVAfter(w.CometKg, w.Engines, _wFuel, l.Spent / (w.Engines * CelestialRules.EngineMolesPerSecond), Premix()) : double.NaN;
+            if (!Judge("down", l.CometId == _w && answer.StartsWith("Comet " + _w + " comes down", StringComparison.Ordinal) && l.Backward == speed && l.Right == 0.0 && l.DishId == 0L
+                    && l.LeadDegrees < 1e-6 && Math.Abs(rule - speed) <= Relative * speed && Math.Abs(l.FuelLeft - (_wFuel - l.Spent)) <= Relative * _wFuel
+                    && !CometMap.Views().Any(v => v.Id == _w),
+                string.Format(C, "comet {0} answered '{1}' | falling {2}, backward {3:R} m/s (the orbit's {4:R}), right {5:R}, lead {6:R} deg | {7:R} mol spent of {8:R}, the rocket rule's delta-v for it {9:R} | lands ({10:R}, {11:R}) at clock {12:R}",
+                    _w, answer, l.CometId == _w, l.Backward, speed, l.Right, l.LeadDegrees, l.Spent, _wFuel, rule, l.ImpactX, l.ImpactZ, l.ImpactClock)))
+            {
+                return;
+            }
+            Next(Stage.DownLanding);
+        }
+
+        private void DownLanding()
+        {
+            if (!CometLand.Deliveries().Any(d => d.CometId == _w))
+            {
+                Overdue("comet " + _w + " landing");
+                return;
+            }
+            if (CometLand.Busy())
+            {
+                Cmd("stop");
+                if (_frames > 600)
+                {
+                    Overdue("comet " + _w + "'s show ending");
+                }
+                return;
+            }
+            Info(string.Format(C, "down landed | comet {0} | its show stopped", _w));
+            AfterDown();
+        }
+
+        private void AfterDown()
+        {
             if (!Move(_mineral, SiteNumber(_mineral).ToString(C), "move to the mineral site"))
             {
                 return;
@@ -623,7 +688,7 @@ namespace TerraformingReloaded.LiveCheck
         private bool JudgeOff(string what)
         {
             bool offered = new[] { CometModes.Cut, CometModes.Fuel, CometModes.Burn, CometModes.Launch }.Any(m => _mineral.HasAction(m) || _mineral.IsActionAvailable(m))
-                || Entry.HasAction(CometModes.Deorbit) || Entry.IsActionAvailable(CometModes.Deorbit);
+                || CometFireControl.Views.Length > 0 || CometFireControl.Burns().Length > 0;
             string list = Cmd("list"), discover = Cmd("discover"), console = Cmd("1000", "CarbonDioxide", "preview"), rocket = Cmd("rocket");
             const string Refused = "Comets are experimental and off for this world. Turn them on, at your own risk, with: terraform set CometsEnabled true";
             bool verbs = new[] { list, discover, console, rocket }.All(a => a == Refused);

@@ -32,8 +32,9 @@ namespace TerraformingReloaded.LiveCheck
     ///      limit, burned by the stated amount in the fireball, broken, creaking or holding by its own limit, a
     ///      rock's damage only where a rock came down and only in the falling rocks, the rocks the rule's for the
     ///      places the pass found, at most the cap; and that it was one pass over every structure in the world;
-    ///   R  a comet brought down by rocket, untracked, by stage 6's Deorbit; the same line of structures built out
-    ///      from where its fall says it lands, judged the same way;
+    ///   R  a comet made at a site and brought down from Entry by terraform comet down (straight down, standing for a
+    ///      dish's burn ending) once it is well up in the sky; the same line of structures built out from where its
+    ///      fall says it lands, judged the same way;
     ///   then every structure's state is printed and the world saved.
     /// Phase "load": the same states, read back from the save.
     /// </summary>
@@ -45,6 +46,7 @@ namespace TerraformingReloaded.LiveCheck
         private const double ConsoleMoles = 1e6;
         private const string RocketMoles = "1000000";
         private const double RocketMolesValue = 1e6;
+        private const double RocketSpareFuel = 60000.0;
 
         /// <summary>The console comet's bearing from the origin's view, which faces north: to the north-west, along a diagonal of the extent.</summary>
         private const double ConsoleTurnDegrees = -45.0;
@@ -77,8 +79,6 @@ namespace TerraformingReloaded.LiveCheck
         private readonly List<Placed> _placed = new List<Placed>();
         private readonly List<Placed> _all = new List<Placed>();
 
-        private Rocket _rocket;
-        private RocketPayloadBay _bay;
         private int _cometId;
 
         /// <summary>One structure built for the check, with what it was before the impact.</summary>
@@ -419,7 +419,7 @@ namespace TerraformingReloaded.LiveCheck
             double range = Math.Floor((extent - EdgeMarginMetres) / perAxis - line);
             Vector2 impact = new Vector2((float)(range * Math.Sin(bearing)), (float)(range * Math.Cos(bearing)));
             double fromPad = Vector2.Distance(impact, new Vector2(PadAt.x, PadAt.z)) - LineHalfWidthMetres;
-            double rocketReach = CometAim.DiscRadius(tuning) + 2.0 * CometZones.Shipped.ReachFor(RocketMolesValue, tuning).Debris;
+            double rocketReach = CometFireControl.DiscRadius(tuning) + 2.0 * CometZones.Shipped.ReachFor(RocketMolesValue, tuning).Debris;
             why = string.Format(C, "the console comet {0:R} m out at {1:R} degrees, ({2:0.#}, {3:0.#}), its line out to {4:0.#} m more, inside the game's {5:N0} m extent less {6:N0} m; {7:0.#} m from the pad against the rocket comet's reach of {8:0.#} m",
                 range, ConsoleTurnDegrees, impact.x, impact.y, line, extent, EdgeMarginMetres, fromPad, rocketReach);
             return fromPad > rocketReach ? range : double.NaN;
@@ -708,7 +708,7 @@ namespace TerraformingReloaded.LiveCheck
         private void SetUpRocket()
         {
             SpaceMap map = SpaceMap.Current;
-            if (map?.EntryNode == null || !CometMap.SaveInstalled || !CometSkyBodies.Installed || !CometAim.ReadoutsInstalled || !CometLand.Installed)
+            if (map?.EntryNode == null || !CometMap.SaveInstalled || !CometSkyBodies.Installed || !CometFireControl.Installed || !CometLand.Installed)
             {
                 Fail("no space map, or a comet part is not installed");
                 return;
@@ -731,7 +731,8 @@ namespace TerraformingReloaded.LiveCheck
                 return;
             }
             before.Add(probe.Id);
-            double fuel = 1.02 * CelestialRules.Shipped.FuelNeeded(probe.CometKg, 8, route, premix) + 500.0;
+            // Fuel to spare at Entry for a burn that takes all its orbit's speed off.
+            double fuel = 1.02 * CelestialRules.Shipped.FuelNeeded(probe.CometKg + RocketSpareFuel * premix, 8, route, premix) + RocketSpareFuel;
             _command(args.Concat(new[] { "engines=8", "fuel=" + fuel.ToString("R", C) }).ToArray());
             _cometId = CometMap.Views().Select(v => v.Id).FirstOrDefault(i => !before.Contains(i));
             if (_cometId == 0)
@@ -741,22 +742,8 @@ namespace TerraformingReloaded.LiveCheck
             }
             _command(new[] { "comet", "send", _cometId.ToString(C) });
             Spawn("StructureLaunchMount", new Vector3(300f, 300f, -400f));
-            EngineFuselage mount = Spawn("StructureEngineMountTypeA1", new Vector3(100f, 400f, 100f)) as EngineFuselage;
-            RocketNetwork network = mount?.RocketNetwork;
-            _rocket = network?.Rocket;
-            _bay = Spawn("StructureRocketLargePayloadBay", new Vector3(124f, 400f, 100f)) as RocketPayloadBay;
-            if (_rocket == null || _bay == null)
-            {
-                Fail("the rocket or its bay did not spawn");
-                return;
-            }
-            _bay.RocketData = new RocketData(network, _bay.ThingTransformPosition - mount.ThingTransformPosition);
-            network.AdoptFromLoad(_bay);
-            network.RefreshRocket();
-            _rocket.SetCurrentNode(map.EntryNode);
-            _rocket.RocketState = RocketState.InSpace;
-            Info(string.Format(C, "rocket set up | comet {0} of {1} mol of water from {2} ({3:R} delta-v), {4:R} kg | rocket {5} bay {6} at {7}",
-                _cometId, RocketMoles, site.DisplayName, route, probe.CometKg, _rocket.ReferenceId, _bay.ReferenceId, _rocket.CurrentNode?.DisplayName));
+            Info(string.Format(C, "rocket set up | comet {0} of {1} mol of water from {2} ({3:R} delta-v), {4:R} kg, {5:R} mol of fuel",
+                _cometId, RocketMoles, site.DisplayName, route, probe.CometKg, fuel));
             Next(Stage.RocketFlying);
         }
 
@@ -770,6 +757,7 @@ namespace TerraformingReloaded.LiveCheck
             Next(Stage.RocketAim);
         }
 
+        /// <summary>Once the console comet's show is over and the comet is well up in the sky, so its fall lands near the pad.</summary>
         private void AimUntracked()
         {
             if (CometLand.Busy())
@@ -777,12 +765,11 @@ namespace TerraformingReloaded.LiveCheck
                 Overdue("the console comet's show ending");
                 return;
             }
-            CometAim.Aim? found = CometAim.ForBay(_bay.ReferenceId);
-            _bay.SetLogicValue(LogicType.PositionX, double.NaN);
-            _bay.SetLogicValue(LogicType.PositionZ, double.NaN);
-            if (found == null || found.Value.CometId != _cometId)
+            CometSkyBodies.Shown shown = CometSkyBodies.For(_cometId);
+            double height = shown == null ? double.NaN : CometSkyRules.Shipped.BearingOf(FireRig.Seen(shown.Body)).Height;
+            if (!(height >= 30.0))
             {
-                Overdue("the bay aiming comet " + _cometId);
+                Overdue("comet " + _cometId + " well up in the sky");
                 return;
             }
             Next(Stage.RocketOrder);
@@ -790,13 +777,8 @@ namespace TerraformingReloaded.LiveCheck
 
         private void Order()
         {
-            CometAim.Aim? found = CometAim.ForBay(_bay.ReferenceId);
-            if (found == null || found.Value.CometId != _cometId || found.Value.Tracked)
-            {
-                Overdue("the bay aiming untracked");
-                return;
-            }
-            _rocket.RocketMode = CometModes.Deorbit;
+            _command(new[] { "comet", "down", _cometId.ToString(C) });
+            Info("rocket order | terraform comet down " + _cometId + " (its answer is the cmd line above)");
             _case = "R";
             Next(Stage.RocketFired);
         }
@@ -811,8 +793,8 @@ namespace TerraformingReloaded.LiveCheck
             }
             Vector3 fromPad = new Vector3((float)(l.ImpactX - l.PadX), 0f, (float)(l.ImpactZ - l.PadZ));
             Vector3 dir = fromPad.sqrMagnitude > 100f ? fromPad.normalized : Vector3.right;
-            Info(string.Format(C, "rocket | comet {0} untracked, event {1} | {2:R} mol | lands at ({3:R}, {4:R}, {5:R}) at clock {6:R}, {7:0.0} s from now | sky point ({8:R}, {9:R}), pad ({10:R}, {11:R})",
-                _cometId, _sequence, _moles, _impact.x, _impact.y, _impact.z, _impactClock, _impactClock - Clock, l.SkyX, l.SkyZ, l.PadX, l.PadZ));
+            Info(string.Format(C, "rocket | comet {0} straight down, event {1} | {2:R} mol | lands at ({3:R}, {4:R}, {5:R}) at clock {6:R}, {7:0.0} s from now | backward {8:R} m/s, {9:R} deg round its orbit, pad ({10:R}, {11:R})",
+                _cometId, _sequence, _moles, _impact.x, _impact.y, _impact.z, _impactClock, _impactClock - Clock, l.Backward, l.LeadDegrees, l.PadX, l.PadZ));
             if (Math.Abs(_impact.x - l.ImpactX) > 1e-3 || Math.Abs(_impact.z - l.ImpactZ) > 1e-3 || Math.Abs(_moles - l.ShowMoles) > 1e-6 * Math.Max(1.0, l.ShowMoles))
             {
                 Fail("the impact event is not the fall's");

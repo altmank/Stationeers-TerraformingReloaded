@@ -131,7 +131,33 @@ namespace TerraformingReloaded.Comets
                 : "Comet " + CometId + ": the point under it now";
         }
 
+        /// <summary>A burn that has ended, as the host ended it, for tools/LiveCheck. A plain struct: net472 has no IsExternalInit.</summary>
+        public readonly struct Ended
+        {
+            public readonly int CometId;
+            public readonly long DishId;
+            public readonly double StartClock;
+            public readonly double EndClock;
+            public readonly BurnState State;
+            public readonly double Progress;
+            public readonly bool CameDown;
+            public readonly string Why;
+
+            public Ended(int cometId, long dishId, double startClock, double endClock, BurnState state, double progress, bool cameDown, string why)
+            {
+                CometId = cometId;
+                DishId = dishId;
+                StartClock = startClock;
+                EndClock = endClock;
+                State = state;
+                Progress = progress;
+                CameDown = cameDown;
+                Why = why;
+            }
+        }
+
         private static readonly ConcurrentDictionary<long, Order> Orders = new ConcurrentDictionary<long, Order>();
+        private static readonly List<Ended> EndedBurns = new List<Ended>();
         private static volatile Dictionary<long, Reading> _readings = new Dictionary<long, Reading>();
         private static volatile View[] _views = new View[0];
         private static volatile bool _installed;
@@ -149,6 +175,15 @@ namespace TerraformingReloaded.Comets
 
         /// <summary>The icons this machine draws now, one for each link; any thread.</summary>
         public static View[] Views => _views;
+
+        /// <summary>Every burn the host has ended this session, in order; for tools/LiveCheck.</summary>
+        public static Ended[] EndedBurnsSoFar()
+        {
+            lock (EndedBurns)
+            {
+                return EndedBurns.ToArray();
+            }
+        }
 
         /// <summary>A dish's readings as the host last found them; any thread. Null for a dish it has not judged.</summary>
         public static Reading? ReadingOf(long dishId) => _readings.TryGetValue(dishId, out Reading reading) ? reading : (Reading?)null;
@@ -174,6 +209,35 @@ namespace TerraformingReloaded.Comets
                 views.Add(new BurnView(burn, state, FireControl.Shipped.Progress(state.Backward, state.Right, tuning.OrbitSpeed, tuning.DeorbitDeltaV)));
             }
             return views.ToArray();
+        }
+
+        /// <summary>Where a comet's burn stands at a moment on the shared clock, by the rule, from this machine's copy; null with no burn.</summary>
+        public static BurnState? StateAt(int cometId, double clock)
+        {
+            CometBurn burn = CometMap.BurnOf(cometId);
+            MapComet comet = CometMap.Find(cometId);
+            return burn == null || comet == null ? (BurnState?)null : burn.At(comet, clock);
+        }
+
+        /// <summary>
+        /// Where a comet comes down if its burn ends at a moment on the shared clock, by the rule, from this machine's
+        /// copies: what the Map motherboard shows once the burn has brought it down. Null with no burn, one off the
+        /// clock, or one that has not brought it down by then.
+        /// </summary>
+        public static FireImpact? ImpactIfEndedAt(int cometId, double clock)
+        {
+            CometBurn burn = CometMap.BurnOf(cometId);
+            MapComet comet = CometMap.Find(cometId);
+            CometSkyBodies.Shown shown = CometSkyBodies.For(cometId);
+            SkyFrame? frame = CometSkyBodies.Frame();
+            if (burn == null || !burn.OnClock || comet == null || shown == null || frame == null)
+            {
+                return null;
+            }
+            CelestialTuning tuning = Effective.Celestial;
+            BurnState state = burn.At(comet, clock);
+            return FireControl.Shipped.Impact(CometSkyRules.Shipped, frame.Value, shown.Orbit, SimulationTimeAt(clock, frame.Value), tuning.EntryWindowSeconds,
+                state.Backward, state.Right, tuning.OrbitSpeed, tuning.DeorbitDeltaV, burn.PadX, burn.PadZ, DiscRadius(tuning));
         }
 
         // ---- the parts -------------------------------------------------------------------------------------------
@@ -397,6 +461,10 @@ namespace TerraformingReloaded.Comets
         internal static void WorldStart()
         {
             Orders.Clear();
+            lock (EndedBurns)
+            {
+                EndedBurns.Clear();
+            }
             _readings = new Dictionary<long, Reading>();
             _views = new View[0];
             System.Threading.Interlocked.Exchange(ref _drawing, 0L);
@@ -691,12 +759,22 @@ namespace TerraformingReloaded.Comets
                     "dish " + burn.DishId + "'s burn, " + why);
                 if (refused == null)
                 {
+                    Remember(new Ended(comet.Id, burn.DishId, burn.StartClock, endClock, state, progress, true, why));
                     return;
                 }
                 Log.Warn("[TR comet fire] Comet " + comet.Id + " could not be brought down (" + refused + "); it stays parked with the fuel the burn spent gone.");
             }
             CometMap.BurnEnded(comet.Id, state.Spent);
+            Remember(new Ended(comet.Id, burn.DishId, burn.StartClock, endClock, state, progress, false, why));
             Log.Info(string.Format(c, "[TR comet fire] comet {0} stays parked: the burn did not bring it down; {1:R} mol of fuel left", comet.Id, state.FuelLeft));
+        }
+
+        private static void Remember(Ended ended)
+        {
+            lock (EndedBurns)
+            {
+                EndedBurns.Add(ended);
+            }
         }
 
         /// <summary>Every Satellite dish on the ground, built or not, by id. Main thread.</summary>

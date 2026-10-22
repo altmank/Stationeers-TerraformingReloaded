@@ -18,23 +18,24 @@ namespace TerraformingReloaded.LiveCheck
 {
     /// <summary>
     /// -CometSky: a comet parked at Entry as a body in the game's sky, a Ground Telescope locking onto it, a
-    /// rocket's payload bay aiming it, and the Map motherboard's icons (docs/COMET-ROCKETS.md, stage 5).
+    /// Satellite dish holding the link with it, and the Map motherboard's icon (docs/COMET-ROCKETS.md, stage 5 and
+    /// "Ground fire control").
     ///
     /// Phase "make", a new world. The driver discovers a real site, makes a small water comet there with eight
     /// engines and a little more fuel than its route takes, and sends it; it parks at Entry. It spawns from the
-    /// game's own prefabs a launch pad (StructureLaunchMount, which the game hangs under Entry as a pad), a
-    /// rocket with a payload bay stood at Entry, and a Ground Telescope built facing north, and holds the
-    /// telescope's power on, open, as a battery and a player would. Judged:
+    /// game's own prefabs a launch pad (StructureLaunchMount, which the game hangs under Entry as a pad), a Large
+    /// Satellite Dish at 7,500 W (LiveDish), and a Ground Telescope built facing north, and holds their power on,
+    /// the telescope open, as a battery and a player would. Judged:
     ///   body      the comet is in the game's lists of bodies, circling the planet, with the orbit the rule
     ///             gives, and seen where the rule puts it;
     ///   frame     the rule's scene rotation, from the game's own positions, puts the Sun where the game's sky
     ///             does, and the planet's day angle is the rule's;
-    ///   aim       the bay's readouts and the Map motherboard's two icons are the sky rule's point from the
-    ///             direction the game shows the comet in, moved by the reserve toward the bay's target, its
-    ///             distance to the nearest structure and its reach the rule's;
+    ///   link      the dish pointed at the comet by its own angles holds the link (Ratio, CelestialHash), and the
+    ///             Map motherboard's icon is the sky rule's point under the comet, around the pad nearest the
+    ///             dish, from the rule's direction at the icon's clock and within metres of the one the game's sky
+    ///             shows the comet in;
     ///   telescope aimed by its own logic values at the rule's bearing, the telescope locks onto the comet
-    ///             (its CelestialHash), within 2 degrees, and reads back the orbit the rule set;
-    ///   pass      the bay's time to the comet's next highest is when the game's sky has it highest.
+    ///             (its CelestialHash), within 2 degrees, and reads back the orbit the rule set.
     /// Then the world is saved, and the comet's direction at a chosen clock time, 30 s after the save, worked
     /// from the elements the game's body holds, is printed for run.ps1 to compare.
     ///
@@ -66,10 +67,8 @@ namespace TerraformingReloaded.LiveCheck
 
         private int _cometId;
         private double _premix;
-        private Rocket _rocket;
-        private RocketPayloadBay _bay;
+        private LiveDish _dish;
         private GroundTelescope _telescope;
-        private float _targetX, _targetZ;
         private double _at = double.NaN;
 
         // The telescope, tracked while the comet is up.
@@ -79,11 +78,9 @@ namespace TerraformingReloaded.LiveCheck
         private bool _aimedLogged;
         private bool _lockJudged;
 
-        // The next highest, predicted by the bay and seen in the game's sky.
-        private double _predicted = double.NaN;
-        private double _bestHeight = double.NegativeInfinity;
-        private double _bestClock = double.NaN;
-        private bool _passJudged;
+        // The dish's link, judged once while the comet is up.
+        private int _linkFrames;
+        private bool _linkJudged;
 
         private bool _atJudged;
         private double _stormSince = double.NaN;
@@ -183,10 +180,10 @@ namespace TerraformingReloaded.LiveCheck
         private void SetUp()
         {
             SpaceMap map = SpaceMap.Current;
-            Info(string.Format(CultureInfo.InvariantCulture, "parts | save {0} | sky body {1} | aim readouts {2} | sky rules {3} | planet size {4:R} | world {5}",
-                CometMap.SaveInstalled ? "installed" : "MISSING", CometSkyBodies.Installed ? "installed" : "MISSING", CometAim.ReadoutsInstalled ? "installed" : "MISSING",
+            Info(string.Format(CultureInfo.InvariantCulture, "parts | save {0} | sky body {1} | fire control {2} | sky rules {3} | planet size {4:R} | world {5}",
+                CometMap.SaveInstalled ? "installed" : "MISSING", CometSkyBodies.Installed ? "installed" : "MISSING", CometFireControl.Installed ? "installed" : "MISSING",
                 CometSkyRules.Verdict ?? "pass", CometMap.PlanetSize(), WorldSetting.Current?.Id));
-            if (map?.EntryNode == null || !CometMap.SaveInstalled || !CometSkyBodies.Installed || !CometAim.ReadoutsInstalled || CometSkyRules.Verdict != null)
+            if (map?.EntryNode == null || !CometMap.SaveInstalled || !CometSkyBodies.Installed || !CometFireControl.Installed || CometSkyRules.Verdict != null)
             {
                 Fail("no space map, or a comet part is not installed");
                 return;
@@ -216,47 +213,31 @@ namespace TerraformingReloaded.LiveCheck
             }
             _command(new[] { "comet", "send", _cometId.ToString(CultureInfo.InvariantCulture) });
 
-            // The pad, the rocket with its bay at Entry, and the telescope facing north.
+            // The pad, the dish, and the telescope facing north.
             LaunchMount pad = Spawn<LaunchMount>("StructureLaunchMount", new Vector3(300f, 300f, -400f));
-            EngineFuselage mount = Spawn<EngineFuselage>("StructureEngineMountTypeA1", new Vector3(100f, 400f, 100f));
-            RocketNetwork network = mount?.RocketNetwork;
-            _rocket = network?.Rocket;
-            _bay = Spawn<RocketPayloadBay>("StructureRocketLargePayloadBay", new Vector3(124f, 400f, 100f));
+            _dish = LiveDish.Spawn(new Vector3(-40f, 350f, 40f), out string why);
             _telescope = Spawn<GroundTelescope>("StructureGroundBasedTelescope", new Vector3(40f, 350f, 40f));
-            if (_rocket == null || _bay == null || _telescope == null)
+            if (_dish == null || _telescope == null)
             {
-                Fail("the rocket, its bay or the telescope did not spawn (rocket " + (_rocket != null) + ", bay " + (_bay != null) + ", telescope " + (_telescope != null) + ")");
+                Fail(why ?? "the telescope did not spawn");
                 return;
             }
-            _bay.RocketData = new RocketData(network, _bay.ThingTransformPosition - mount.ThingTransformPosition);
-            network.AdoptFromLoad(_bay);
-            network.RefreshRocket();
-            _rocket.SetCurrentNode(map.EntryNode);
-            _rocket.RocketState = RocketState.InSpace;
-            List<Vector3> pads = CometAim.Pads(map.EntryNode);
-            Vector3 home = pads.Count > 0 ? pads[0] : Vector3.zero;
-            _targetX = home.x + 1500f;
-            _targetZ = home.z + 800f;
-            AimBay();
+            int setting = _dish.Setting(7500.0);
+            _dish.Hold();
+            string calibrated = _dish.Calibrate(out string line);
             HoldPower();
+            List<Vector3> pads = CometFireControl.Pads(map.EntryNode);
             Info(string.Format(CultureInfo.InvariantCulture,
-                "set up | comet {0} from {1} ({2:R} delta-v) | {3:R} kg, {4} engines, {5:R} mol of fuel | pad {6} at ({7:0.##}, {8:0.##}) | rocket {9} (id {10}) bay {11} at {12} | telescope {13} at {14} facing {15} | target ({16:0.##}, {17:0.##})",
-                _cometId, site.DisplayName, route, kg, engines, fuel, pad != null && pads.Count > 0 ? "on the map" : "MISSING", home.x, home.z, _rocket.DisplayName, _rocket.ReferenceId,
-                _bay.ReferenceId, _rocket.CurrentNode?.DisplayName, _telescope.ReferenceId, _telescope.ThingTransformPosition, _telescope.transform.rotation.eulerAngles, _targetX, _targetZ));
-            if (pads.Count == 0 || network.RocketPayloadBays.Count != 1)
+                "set up | comet {0} from {1} ({2:R} delta-v) | {3:R} kg, {4} engines, {5:R} mol of fuel | pad {6} | dish {7}, Setting {8} | telescope {9} at {10} facing {11} | {12}",
+                _cometId, site.DisplayName, route, kg, engines, fuel, pad != null && pads.Count > 0 ? "on the map" : "MISSING", _dish.Id, setting,
+                _telescope.ReferenceId, _telescope.ThingTransformPosition, _telescope.transform.rotation.eulerAngles, line));
+            if (pads.Count == 0 || calibrated != null || setting != 7500)
             {
-                Fail("the launch pad is not on the map under Entry, or the rocket did not take its bay");
+                Fail(calibrated ?? (pads.Count == 0 ? "the launch pad is not on the map under Entry" : "the dish did not take a Setting of 7,500 W"));
                 return;
             }
-            Info(string.Format(CultureInfo.InvariantCulture, "ids | comet {0} | bay {1} | telescope {2} | target {3},{4}",
-                _cometId, _bay.ReferenceId, _telescope.ReferenceId, _targetX.ToString("R", CultureInfo.InvariantCulture), _targetZ.ToString("R", CultureInfo.InvariantCulture)));
+            Info(string.Format(CultureInfo.InvariantCulture, "ids | comet {0} | dish {1} | telescope {2}", _cometId, _dish.Id, _telescope.ReferenceId));
             Next(Stage.Flying);
-        }
-
-        private void AimBay()
-        {
-            _bay.SetLogicValue(LogicType.PositionX, _targetX);
-            _bay.SetLogicValue(LogicType.PositionZ, _targetZ);
         }
 
         private void WaitParked()
@@ -350,7 +331,7 @@ namespace TerraformingReloaded.LiveCheck
             {
                 return;
             }
-            Aimed();
+            Linked();
             if (_failed)
             {
                 return;
@@ -363,8 +344,7 @@ namespace TerraformingReloaded.LiveCheck
                     JudgeLock("telescope");
                 });
             }
-            WatchPass();
-            if (_lockJudged && _passJudged && !_failed)
+            if (_lockJudged && _linkJudged && !_failed)
             {
                 Info(string.Format(CultureInfo.InvariantCulture, "saving | at clock {0:R} | sky time {1:R} | the comet's direction is printed at clock {2:R}", Clock, Sky.SimulationTimeSeconds, Clock + AfterSave));
                 _at = Clock + AfterSave;
@@ -373,58 +353,54 @@ namespace TerraformingReloaded.LiveCheck
             }
         }
 
-        private bool _aimJudged;
-
-        /// <summary>Once: the bay's readouts and the two icons against the rule from the direction the game shows the comet in.</summary>
-        private void Aimed()
+        /// <summary>
+        /// Once, while the comet is well up: the dish pointed at it by its own angles holds the link, and the Map
+        /// motherboard's icon is the sky rule's point under it, around the pad nearest the dish.
+        /// </summary>
+        private void Linked()
         {
-            if (_aimJudged)
+            if (_linkJudged)
             {
                 return;
             }
-            CometAim.Aim? found = CometAim.ForBay(_bay.ReferenceId);
-            if (found == null)
+            CometSkyBodies.Shown shown = CometSkyBodies.For(_cometId);
+            SkyVector seen = Seen(shown.Body);
+            if (CometSkyRules.Shipped.BearingOf(seen).Height < 15.0)
+            {
+                _linkFrames = 0;
+                return;
+            }
+            double off = _dish.Point(seen);
+            if (++_linkFrames < 5)
             {
                 return;
             }
-            _aimJudged = true;
-            CometAim.Aim aim = found.Value;
-            CometView comet = CometMap.Views().First(v => v.Id == _cometId);
+            _linkJudged = true;
             CelestialTuning tuning = Effective.Celestial;
-            // Every number again, here: the pad nearest the target, the disc, the sky point, the reserve, the landing.
-            List<Vector3> pads = CometAim.Pads(SpaceMap.Current.EntryNode);
-            Vector3 pad = pads.OrderBy(p => (p.x - _targetX) * (p.x - _targetX) + (p.z - _targetZ) * (p.z - _targetZ)).First();
-            double curvature = WorldSetting.Current.Data.TerrainSettings?.Curvature?.Value ?? 0f;
-            double size = CometMap.PlanetSize();
-            double radius = tuning.DiscRadiusAt(curvature, size > 0.0 ? size : CelestialRules.StandardPlanetSize);
-            SkyVector seen = Seen(CometSkyBodies.For(_cometId).Body);
-            double drift = SkyVector.AngleDegrees(aim.Direction, seen);
-            GroundPoint sky = CelestialRules.Shipped.SkyPoint(pad.x, pad.z, aim.Direction.X, aim.Direction.Y, aim.Direction.Z, radius);
-            double reach = CelestialRules.Shipped.ReachMetres(comet.CometKg, comet.Engines, comet.FuelLeft, tuning.CorrectionMetresPerDeltaV, tuning.EntryWindowSeconds, _premix);
-            GroundPoint land = CelestialRules.Shipped.Landing(sky, new GroundPoint(_targetX, _targetZ), reach, pad.x, pad.z, radius);
-            double nearest = NearestGround(land.X, land.Z);
-            CometAim.Icon[] icons = CometAim.Icons();
-            CometAim.Icon targetIcon = icons.FirstOrDefault(i => i.IsTarget);
-            CometAim.Icon landIcon = icons.FirstOrDefault(i => !i.IsTarget);
-            double readX = _bay.GetLogicValue(LogicType.TargetX);
-            double readZ = _bay.GetLogicValue(LogicType.TargetZ);
-            double readKm = _bay.GetLogicValue(LogicType.DistanceKm);
-            double readNext = _bay.GetLogicValue(LogicType.TimeToDestination);
-            double readReach = _bay.GetLogicValue(LogicType.Maximum);
-            bool readable = _bay.CanLogicRead(LogicType.TargetX) && _bay.CanLogicRead(LogicType.TargetZ) && _bay.CanLogicRead(LogicType.DistanceKm)
-                && _bay.CanLogicRead(LogicType.TimeToDestination) && _bay.CanLogicRead(LogicType.Maximum);
-            bool icon = icons.Length == 2 && Near(landIcon.X, land.X) && Near(landIcon.Z, land.Z) && Near(targetIcon.X, _targetX) && Near(targetIcon.Z, _targetZ);
-            bool readouts = readable && Near(readX, land.X) && Near(readZ, land.Z) && Math.Abs(readKm - nearest / 1000.0) < 1e-6 && Math.Abs(readReach - reach) < 1e-6
-                && readNext >= 0.0 && Near(aim.PadX, pad.x) && Near(aim.PadZ, pad.z) && aim.OnPad && Near(aim.Radius, radius);
-            bool pass = icon && readouts && drift < 0.1;
-            _predicted = Clock + readNext;
+            CometFireControl.Reading? r = CometFireControl.ReadingOf(_dish.Id);
+            CometFireControl.View icon = CometFireControl.Views.FirstOrDefault(v => v.CometId == _cometId && v.DishId == _dish.Id);
+            List<Vector3> pads = CometFireControl.Pads(SpaceMap.Current.EntryNode);
+            Vector3 at = _dish.Dish.ThingTransformPosition;
+            CometFireControl.NearestPad(pads, at.x, at.z, out double padX, out _, out double padZ);
+            double radius = CometFireControl.DiscRadius(tuning);
+            SkyFrame frame = CometSkyBodies.Frame().Value;
+            SkyVector rule = CometSkyRules.Shipped.CometDirection(frame, shown.Orbit, CometFireControl.SimulationTimeAt(icon.Clock, frame));
+            GroundPoint under = CelestialRules.Shipped.SkyPoint(padX, padZ, rule.X, rule.Y, rule.Z, radius);
+            GroundPoint seenUnder = CelestialRules.Shipped.SkyPoint(padX, padZ, seen.X, seen.Y, seen.Z, radius);
+            double gap = Math.Sqrt((seenUnder.X - icon.X) * (seenUnder.X - icon.X) + (seenUnder.Z - icon.Z) * (seenUnder.Z - icon.Z));
+            double ratio = _dish.Dish.GetLogicValue(LogicType.Ratio);
+            double hash = _dish.Dish.GetLogicValue(LogicType.CelestialHash);
+            bool link = r != null && r.Value.Linked && r.Value.CometId == _cometId && off < 2.0 && Math.Abs(ratio - 7500.0 / tuning.CometLinkWatts) < 1e-9 && hash == shown.Body.Hash;
+            bool drawn = icon.CometId == _cometId && icon.Kind == CometFireControl.ViewKind.Under && Near(icon.PadX, padX) && Near(icon.PadZ, padZ)
+                && Math.Abs(icon.X - under.X) <= 1e-6 && Math.Abs(icon.Z - under.Z) <= 1e-6 && gap < 5.0;
+            bool pass = link && drawn;
             Info(string.Format(CultureInfo.InvariantCulture,
-                "aim {0} | pad ({1:0.##}, {2:0.##}) disc {3:R} m | direction {4:0.######} deg from the body's now | sky point ({5:0.###}, {6:0.###}) | reach {7:R} m (bay Maximum {8:R}) | lands ({9:0.###}, {10:0.###}) (bay TargetX {11:0.###} TargetZ {12:0.###}) | nearest structure {13:0.###} m (bay DistanceKm {14:R}) | next highest in {15:0.###} s (bay TimeToDestination) | icons: {16}",
-                pass ? "PASS" : "FAIL", pad.x, pad.z, radius, drift, sky.X, sky.Z, reach, readReach, land.X, land.Z, readX, readZ, nearest, readKm, readNext,
-                CometSkyIcons.Describe(icons, CometAim.All, Clock).Replace("\r", "").Replace("\n", " / ")));
+                "link {0} | dish {1} {2:0.######} deg off the comet | Ratio {3:R} | CelestialHash {4:R}, the body's {5} | icon {6} at ({7:0.###}, {8:0.###}), the rule's point under it at its clock ({9:0.###}, {10:0.###}), {11:0.###} m from the point under the game's own direction now | pad ({12:0.##}, {13:0.##}) disc {14:R} m | the map's text: {15}",
+                pass ? "PASS" : "FAIL", _dish.Id, off, ratio, hash, shown.Body.Hash, icon.Kind, icon.X, icon.Z, under.X, under.Z, gap, padX, padZ, radius,
+                CometSkyIcons.Describe(CometFireControl.Views).Replace("\r", "").Replace("\n", " / ")));
             if (!pass)
             {
-                Fail("the bay's readouts or the Map motherboard's icons are not the sky rule's from the direction the game shows the comet in");
+                Fail("the dish pointed at the comet does not hold the link, or the Map motherboard's icon is not the sky rule's point under it");
             }
         }
 
@@ -542,38 +518,6 @@ namespace TerraformingReloaded.LiveCheck
             return pass;
         }
 
-        /// <summary>The comet's highest in the game's sky, around the moment the bay said it would be.</summary>
-        private void WatchPass()
-        {
-            if (_passJudged || double.IsNaN(_predicted))
-            {
-                return;
-            }
-            double now = Clock;
-            if (now < _predicted - PassWindow)
-            {
-                return;
-            }
-            double height = CometSkyRules.Shipped.BearingOf(Seen(CometSkyBodies.For(_cometId).Body)).Height;
-            if (now <= _predicted + PassWindow)
-            {
-                if (height > _bestHeight)
-                {
-                    _bestHeight = height;
-                    _bestClock = now;
-                }
-                return;
-            }
-            _passJudged = true;
-            bool pass = Math.Abs(_bestClock - _predicted) <= 1.0 && _bestHeight > 0.0;
-            Info(string.Format(CultureInfo.InvariantCulture, "pass {0} | the bay said highest at clock {1:R}; the game's sky had it highest, {2:0.###} deg up, at {3:R}, {4:0.###} s apart",
-                pass ? "PASS" : "FAIL", _predicted, _bestHeight, _bestClock, _bestClock - _predicted));
-            if (!pass)
-            {
-                Fail("the comet was not highest when the bay's time to its next highest said");
-            }
-        }
-
         // ---- across the save --------------------------------------------------------------------------
 
         /// <summary>
@@ -649,22 +593,16 @@ namespace TerraformingReloaded.LiveCheck
         {
             _cometId = (int)Long("TR_LIVECHECK_COMETSKY_COMET");
             _at = double.Parse(Environment.GetEnvironmentVariable("TR_LIVECHECK_COMETSKY_AT") ?? "NaN", CultureInfo.InvariantCulture);
-            string[] target = (Environment.GetEnvironmentVariable("TR_LIVECHECK_COMETSKY_TARGET") ?? "").Split(',');
             _telescope = Referencable.Find<GroundTelescope>(Long("TR_LIVECHECK_COMETSKY_TELESCOPE"));
-            _bay = Referencable.Find<RocketPayloadBay>(Long("TR_LIVECHECK_COMETSKY_BAY"));
-            if (_cometId == 0 || double.IsNaN(_at) || target.Length != 2 || _telescope == null || _bay == null || CometSkyBodies.For(_cometId) == null)
+            if (_cometId == 0 || double.IsNaN(_at) || _telescope == null || CometSkyBodies.For(_cometId) == null)
             {
                 if (Clock - _stageClock > 60.0)
                 {
-                    Fail(string.Format(CultureInfo.InvariantCulture, "the load brought back no comet {0} in the sky, telescope or bay (telescope {1}, bay {2}, in the sky {3})",
-                        _cometId, _telescope != null, _bay != null, CometSkyBodies.For(_cometId) != null));
+                    Fail(string.Format(CultureInfo.InvariantCulture, "the load brought back no comet {0} in the sky, or no telescope (telescope {1}, in the sky {2})",
+                        _cometId, _telescope != null, CometSkyBodies.For(_cometId) != null));
                 }
                 return;
             }
-            _targetX = float.Parse(target[0], CultureInfo.InvariantCulture);
-            _targetZ = float.Parse(target[1], CultureInfo.InvariantCulture);
-            // The game keeps no payload bay's target across a load; the chip that set it sets it again.
-            AimBay();
             if (!JudgeBody("readded"))
             {
                 return;
@@ -745,6 +683,7 @@ namespace TerraformingReloaded.LiveCheck
         /// <summary>The parts have no cable: the driver keeps the telescope on, powered and open, in place of a battery.</summary>
         private void HoldPower()
         {
+            _dish?.Hold();
             if (_telescope == null)
             {
                 return;

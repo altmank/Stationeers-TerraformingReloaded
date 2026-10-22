@@ -1877,7 +1877,7 @@ internal static class Program
     {
         int failures = 0;
         string rules = TerraformingReloaded.Comets.CometSkyRules.Check(TerraformingReloaded.Comets.CometSkyRules.Shipped);
-        failures += Judge(rules == null, "comet sky rules: " + (rules ?? "Unity's rotations, the day's angle, the scene rotation and the planet's axis in it, a body seen from the planet, a round orbit's place and its pole the tilt from the axis, bearings, the telescope's angles, and the time to a comet's highest"));
+        failures += Judge(rules == null, "comet sky rules: " + (rules ?? "Unity's rotations, the day's angle, the scene rotation and the planet's axis in it, a body seen from the planet, a round orbit's place and its pole the tilt from the axis, bearings, and the telescope's angles"));
         var wrongRules = new (string What, TerraformingReloaded.Comets.CometSkyRules Rules)[]
         {
             ("a scene rotation turned in the wrong order", new SkyTurnedFirst()),
@@ -1891,7 +1891,6 @@ internal static class Program
             ("a bearing measured from east", new SkyAzimuthFromEast()),
             ("a height measured along north", new SkyHeightFromNorth()),
             ("a telescope tipped up by the height, not down from straight up", new SkyVerticalAsHeight()),
-            ("a next pass that is the comet rising, not its highest", new SkyNextRise()),
             ("an anomaly that runs at the comet's period over the planet's", new SkyAnomalyInverted()),
         };
         foreach (var wrong in wrongRules)
@@ -2239,25 +2238,6 @@ internal static class Program
     {
         public override TerraformingReloaded.Comets.TelescopeAim AimFor(TerraformingReloaded.Comets.Bearing bearing) =>
             new TerraformingReloaded.Comets.TelescopeAim(bearing.Azimuth, Math.Max(0.0, Math.Min(90.0, bearing.Height)), bearing.Height >= 0.0);
-    }
-
-    private sealed class SkyNextRise : TerraformingReloaded.Comets.CometSkyRules
-    {
-        public override double NextHighestSeconds(TerraformingReloaded.Comets.SkyFrame frame, TerraformingReloaded.Comets.SkyOrbit orbit, double simulationTime, double withinSeconds)
-        {
-            double step = 0.01;
-            double before = BearingOf(CometDirection(frame, orbit, simulationTime)).Height;
-            for (double seconds = step; seconds <= withinSeconds; seconds += step)
-            {
-                double now = BearingOf(CometDirection(frame, orbit, simulationTime + seconds * frame.TimeScale)).Height;
-                if (before <= 0.0 && now > 0.0)
-                {
-                    return seconds;
-                }
-                before = now;
-            }
-            return double.NaN;
-        }
     }
 
     private sealed class SkyAnomalyInverted : TerraformingReloaded.Comets.CometSkyRules
