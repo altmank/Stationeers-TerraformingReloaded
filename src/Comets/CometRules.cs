@@ -308,12 +308,10 @@ namespace TerraformingReloaded.Comets
             CelestialTuning widest = zones
                 .With(CelestialSettings.GroundZeroMetresAt1e6, CelestialSettings.GroundZeroMetresAt1e6.Range.Max)
                 .With(CelestialSettings.FireballHeatFactor, CelestialSettings.FireballHeatFactor.Range.Max);
-            CometSizes tenMillion = CometYield.Shipped.For(1e7, zones);
-            CometLayer boils = CometLook.Shipped.Layer(tenMillion, "boils");
-            double outline = (boils.ReachMetres + 0.5 * boils.PuffMaxMetres * boils.GrowsTo) / tenMillion.FireballMetres;
+            double outline = CometLook.ShippedDrawnFireballShare;
             if (!(SafeFireballMargin > outline))
             {
-                return string.Format(c, "the safe distance stands {0} times the fireball out, inside its boils at {1:0.###}", SafeFireballMargin, outline);
+                return string.Format(c, "the safe distance stands {0} times the fireball out, inside its drawn fire at {1:0.###}", SafeFireballMargin, outline);
             }
             foreach (CelestialTuning t in new[] { zones, widest })
             {

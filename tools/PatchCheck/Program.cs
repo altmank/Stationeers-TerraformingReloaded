@@ -796,8 +796,12 @@ internal static class Program
             failures += Judge(caught != null, "comet yield check fails " + wrong.What + (caught != null ? ": " + caught : ""));
         }
         Console.WriteLine("billow:  " + TerraformingReloaded.Comets.CometBillow.Measure(TerraformingReloaded.Comets.CometBillow.Shipped));
+        Console.WriteLine("flame:   " + TerraformingReloaded.Comets.CometFlame.Measure(TerraformingReloaded.Comets.CometFlame.Shipped));
+        Console.WriteLine(string.Format(System.Globalization.CultureInfo.InvariantCulture, "fire:    drawn out to {0:0.###} of the fireball's radius, its farthest layer to {1:0.###}; the heat zone is the radius",
+            TerraformingReloaded.Comets.CometLook.Shipped.FireExtent(TerraformingReloaded.Comets.CometFlame.Measure(TerraformingReloaded.Comets.CometFlame.Shipped).Outer),
+            TerraformingReloaded.Comets.CometLook.ShippedDrawnFireballShare));
         string lookCheck = TerraformingReloaded.Comets.CometLook.Check(TerraformingReloaded.Comets.CometLook.Shipped);
-        failures += Judge(lookCheck == null, "comet look: " + (lookCheck ?? "the flash whites out the view for at most 0.3 s from anywhere, every layer of the cloud fits the part it draws and keeps its proportions at every size, the layers fit under the particle cap, the cloud's puff is a soft mass lit from above whose frames run on into each other, puffs are thin enough to blend where they cross, the cloud stands until the last 30 s of the show, and its stem and cap are fed in full and never past their limits"));
+        failures += Judge(lookCheck == null, "comet look: " + (lookCheck ?? "the flash whites out the view for at most 0.3 s from anywhere, every layer of the cloud fits the part it draws and keeps its proportions at every size, the layers fit under the particle cap, the cloud's puff is a soft mass lit from above whose frames run on into each other, puffs are thin enough to blend where they cross, the fireball's flame is fire hottest at its heart with an edge broken into tongues, drawn out to the heat zone and no farther, and its fire bounded in what it draws, the cloud stands until the last 30 s of the show, and its stem and cap are fed in full and never past their limits"));
         var wrongLooks = new (string What, TerraformingReloaded.Comets.CometLook Look)[]
         {
             ("a flash that fades over a second", new LingeringFlash()),
@@ -814,6 +818,17 @@ internal static class Program
             ("a stem and a cap fed past their limits, as 0.22.2 fed them", new OverFed()),
             ("a cloud fed at half of what its limits hold", new UnderFed()),
             ("a cap opened with half its limit at once", new HalfOpened()),
+            ("the 0.22 fireball: a disc darker toward its rim, cut out with a hard edge", new FlameOf(new BallFace())),
+            ("a flame that is a round glow, with nothing broken from its edge", new FlameOf(new RoundGlow())),
+            ("a flame with no tongues and nothing eaten from its edge", new FlameOf(new NoTongues())),
+            ("a flame one heat throughout", new FlameOf(new FlatFlame())),
+            ("a flame hotter at its rim than its heart, as a lit ball", new FlameOf(new HotRimFlame())),
+            ("a flame cut out with a hard edge", new FlameOf(new HardFlame())),
+            ("a flame whose frames jump where they wrap", new FlameOf(new FlameJumpsAtWrap())),
+            ("fire drawn past the heat zone, as 0.22's boils reached 1.18 of it", new FireBeyondHeat()),
+            ("fire drawn as a ball well inside the heat zone", new FireInsideHeat()),
+            ("fire fed on after it has cooled to smoke", new FireFedCold()),
+            ("fire drawn with three times the flames", new CrowdedFire()),
         };
         foreach (var wrong in wrongLooks)
         {
@@ -1330,6 +1345,128 @@ internal static class Program
         public PuffOf(TerraformingReloaded.Comets.CometBillow billow) => _billow = billow;
 
         public override TerraformingReloaded.Comets.CometBillow Billow => _billow;
+    }
+
+    /// <summary>The shipped look drawn with a wrong flame.</summary>
+    private sealed class FlameOf : TerraformingReloaded.Comets.CometLook
+    {
+        private readonly TerraformingReloaded.Comets.CometFlame _flame;
+
+        public FlameOf(TerraformingReloaded.Comets.CometFlame flame) => _flame = flame;
+
+        public override TerraformingReloaded.Comets.CometFlame Flame => _flame;
+    }
+
+    /// <summary>The 0.22 fireball's face: a disc darker toward its rim, as a ball is lit, whose edge falls from full to nothing over 6 % of its radius.</summary>
+    private sealed class BallFace : TerraformingReloaded.Comets.CometFlame
+    {
+        public override void Frame(int frame, int size, float[] alpha, float[] heat)
+        {
+            double phase = frame / (double)Frames * Math.PI * 2.0;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    double px = (x + 0.5) / size * 2.0 - 1.0, py = (y + 0.5) / size * 2.0 - 1.0;
+                    double r = Math.Sqrt(px * px + py * py) + 0.03 * Math.Sin(px * 7.0 + py * 5.0 + phase);
+                    int at = y * size + x;
+                    double mu = Math.Sqrt(Math.Max(0.0, 1.0 - r * r));
+                    alpha[at] = r >= 0.97 ? 0f : (float)Math.Min(1.0, (0.97 - r) / 0.06);
+                    heat[at] = r >= 0.97 ? 0f : (float)Math.Min(1.0, 0.9 * (0.35 + 0.65 * Math.Pow(mu, 0.55)));
+                }
+            }
+        }
+    }
+
+    private sealed class RoundGlow : TerraformingReloaded.Comets.CometFlame
+    {
+        public override void Frame(int frame, int size, float[] alpha, float[] heat)
+        {
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    double px = (x + 0.5) / size * 2.0 - 1.0, py = (y + 0.5) / size * 2.0 - 1.0;
+                    double r2 = px * px + py * py, window = Math.Max(0.0, Math.Min(1.0, (1.0 - Math.Sqrt(r2)) / 0.12));
+                    int at = y * size + x;
+                    alpha[at] = (float)(Math.Exp(-5.0 * r2) * window * window);
+                    heat[at] = (float)(0.9 * Math.Exp(-3.0 * r2) * (1.0 + 0.1 * Math.Sin(px * 13.0 + frame) * Math.Sin(py * 11.0)));
+                }
+            }
+        }
+    }
+
+    private sealed class NoTongues : TerraformingReloaded.Comets.CometFlame
+    {
+        public override double Tongues => 0.0;
+
+        public override double Erosion => 0.0;
+    }
+
+    private sealed class FlatFlame : TerraformingReloaded.Comets.CometFlame
+    {
+        public override double HeatFall => 0.0;
+    }
+
+    private sealed class HotRimFlame : TerraformingReloaded.Comets.CometFlame
+    {
+        public override void Frame(int frame, int size, float[] alpha, float[] heat)
+        {
+            base.Frame(frame, size, alpha, heat);
+            for (int i = 0; i < size * size; i++)
+            {
+                heat[i] = alpha[i] > 0f ? 1f - 0.8f * heat[i] : 0f;
+            }
+        }
+    }
+
+    private sealed class HardFlame : TerraformingReloaded.Comets.CometFlame
+    {
+        public override void Frame(int frame, int size, float[] alpha, float[] heat)
+        {
+            base.Frame(frame, size, alpha, heat);
+            for (int i = 0; i < size * size; i++)
+            {
+                alpha[i] = alpha[i] > 0.3f ? 1f : 0f;
+            }
+        }
+    }
+
+    private sealed class FlameJumpsAtWrap : TerraformingReloaded.Comets.CometFlame
+    {
+        public override void Frame(int frame, int size, float[] alpha, float[] heat) => base.Frame(frame / 2, size, alpha, heat);
+    }
+
+    private sealed class FireBeyondHeat : TerraformingReloaded.Comets.CometLook
+    {
+        public override double FireReach => 0.7;
+    }
+
+    private sealed class FireInsideHeat : TerraformingReloaded.Comets.CometLook
+    {
+        public override double FireReach => 0.25;
+    }
+
+    private sealed class CrowdedFire : TerraformingReloaded.Comets.CometLook
+    {
+        public override System.Collections.Generic.IList<TerraformingReloaded.Comets.CometLayer> Layers(TerraformingReloaded.Comets.CometSizes sizes)
+        {
+            var layers = new System.Collections.Generic.List<TerraformingReloaded.Comets.CometLayer>(base.Layers(sizes));
+            for (int i = 0; i < layers.Count; i++)
+            {
+                var l = layers[i];
+                if (l.Name == "fire")
+                {
+                    layers[i] = new TerraformingReloaded.Comets.CometLayer(l.Name, 3 * l.Count, l.PuffMinMetres, l.PuffMaxMetres, l.GrowsTo, l.ScreenShare, l.ReachMetres, l.PuffBasis, l.ReachBasis);
+                }
+            }
+            return layers;
+        }
+    }
+
+    private sealed class FireFedCold : TerraformingReloaded.Comets.CometLook
+    {
+        public override double FireFeed(double heat) => 1.0;
     }
 
     private sealed class HardPuff : TerraformingReloaded.Comets.CometBillow

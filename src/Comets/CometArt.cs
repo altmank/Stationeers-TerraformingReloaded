@@ -15,7 +15,7 @@ namespace TerraformingReloaded.Comets
         private static Texture2D _smokeSheet;
         private static Texture2D _ring;
         private static Texture2D _billowSheet;
-        private static Texture2D _fireballSheet;
+        private static Texture2D _flameSheet;
         private static Texture2D _streak;
         private static Mesh _quad;
         private static AudioClip _roar;
@@ -65,19 +65,29 @@ namespace TerraformingReloaded.Comets
             }
         }
 
-        /// <summary>
-        /// Sixteen frames, four by four, of a fireball's face: a disc darker and redder toward its limb,
-        /// as a glowing ball is, broken into boiling bright cells with dark lanes between them, the
-        /// cells churning from frame to frame, and a lumpy edge. A white-hot centre to a red limb in
-        /// colour, which the particle's or quad's colour then cools.
-        /// </summary>
-        public static Texture2D FireballSheet => _fireballSheet ? _fireballSheet : (_fireballSheet = MakeFireballSheet(128));
+        private static System.Threading.Tasks.Task<byte[]> _flameBytes;
 
-        /// <summary>The fireball's own face, drawn before the glow and the smoke, so both cover it.</summary>
+        /// <summary>
+        /// Sixteen frames, four by four, of a puff of flame (<see cref="CometFlame"/>): a turbulent mass
+        /// hottest where it is thickest, its edge broken into tongues and wisps, its colour its heat from
+        /// white-hot to soot, which the show's tint then cools. Many of them crossing make one fire.
+        /// </summary>
+        public static Texture2D FlameSheet => _flameSheet ? _flameSheet : (_flameSheet = MakeFlameSheet());
+
+        /// <summary>Starts working out <see cref="FlameSheet"/>'s texels on a worker thread, so the texture is ready by the impact without holding up a frame.</summary>
+        public static void PrepareFlame()
+        {
+            if (!_flameSheet && _flameBytes == null)
+            {
+                _flameBytes = System.Threading.Tasks.Task.Run(() => CometFlame.Shipped.Sheet(CometFlame.GameFrame));
+            }
+        }
+
+        /// <summary>The fireball's fire, drawn before its glow and the smoke, so both cover it.</summary>
         public const int BallQueue = 3040;
 
-        /// <summary>The bulges boiling off the fireball's face, drawn over it.</summary>
-        public const int BoilQueue = 3045;
+        /// <summary>The fire's glow, light added over the fire.</summary>
+        public const int FireGlowQueue = 3045;
 
         /// <summary>A thin bright ring with a soft inside, for a shock front.</summary>
         public static Texture2D Ring => _ring ? _ring : (_ring = Radial(256, r =>
@@ -269,59 +279,21 @@ namespace TerraformingReloaded.Comets
             return texture;
         }
 
-        private static Texture2D MakeFireballSheet(int frame)
+        private static Texture2D MakeFlameSheet()
         {
-            int size = frame * SheetTiles;
-            Texture2D texture = NewTexture(size);
+            PrepareFlame();
+            byte[] bytes = _flameBytes.Result;
+            _flameBytes = null;
+            int size = CometFlame.GameFrame * CometFlame.Tiles;
             Color32[] pixels = new Color32[size * size];
-            int frames = SheetTiles * SheetTiles;
-            for (int f = 0; f < frames; f++)
+            for (int i = 0; i < pixels.Length; i++)
             {
-                int column = f % SheetTiles;
-                int row = SheetTiles - 1 - f / SheetTiles;
-                // The noise is moved round a circle, so the last frame runs on into the first.
-                float phase = f / (float)frames * Mathf.PI * 2f;
-                float ox = Mathf.Cos(phase) * 0.9f;
-                float oy = Mathf.Sin(phase) * 0.9f;
-                for (int y = 0; y < frame; y++)
-                {
-                    for (int x = 0; x < frame; x++)
-                    {
-                        float px = (x + 0.5f) / frame * 2f - 1f;
-                        float py = (y + 0.5f) / frame * 2f - 1f;
-                        float r = Mathf.Sqrt(px * px + py * py) + 0.06f * (Mathf.PerlinNoise(px * 3f + ox + 5f, py * 3f + oy + 9f) - 0.5f);
-                        int at = (row * frame + y) * size + column * frame + x;
-                        if (r >= 0.97f)
-                        {
-                            pixels[at] = new Color32(0, 0, 0, 0);
-                            continue;
-                        }
-                        float mu = Mathf.Sqrt(Mathf.Max(0f, 1f - r * r));
-                        // Cells crowd toward the limb, as they would on a ball seen edge-on there.
-                        float k = 1f / (0.35f + 0.65f * mu);
-                        float sx = px * k;
-                        float sy = py * k;
-                        float cells = 0f;
-                        float amplitude = 0.6f;
-                        float frequency = 3.2f;
-                        for (int octave = 0; octave < 3; octave++)
-                        {
-                            float n = Mathf.PerlinNoise(sx * frequency + ox * frequency * 0.3f + 13f, sy * frequency + oy * frequency * 0.3f + 29f);
-                            float lane = 1f - Mathf.Abs(2f * n - 1f);
-                            cells += amplitude * (1f - lane * lane * lane * lane);
-                            amplitude *= 0.5f;
-                            frequency *= 2.05f;
-                        }
-                        cells /= 1.05f;
-                        float limb = 0.35f + 0.65f * Mathf.Pow(mu, 0.55f);
-                        float b = Mathf.Clamp01(limb * (0.45f + 0.75f * cells));
-                        float alpha = Mathf.Clamp01((0.97f - r) / 0.06f);
-                        pixels[at] = new Color32((byte)(Mathf.Pow(b, 0.55f) * 255f), (byte)(Mathf.Pow(b, 1.25f) * 255f), (byte)(Mathf.Pow(b, 2.6f) * 255f), (byte)(alpha * 255f));
-                    }
-                }
+                pixels[i] = new Color32(bytes[4 * i], bytes[4 * i + 1], bytes[4 * i + 2], bytes[4 * i + 3]);
             }
+            // Mipmapped, so a fireball seen from far off does not shimmer; every frame is clear at its border.
+            Texture2D texture = NewTexture(size, mipmaps: true);
             texture.SetPixels32(pixels);
-            texture.Apply(false, true);
+            texture.Apply(true, true);
             return texture;
         }
 

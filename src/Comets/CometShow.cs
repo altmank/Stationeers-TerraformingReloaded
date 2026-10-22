@@ -122,11 +122,16 @@ namespace TerraformingReloaded.Comets
         private Glow _skyGlow;
         private Glow _groundRing;
         private Glow _steamDome;
-        private Glow _ballFace;
-        private ParticleSystem _boils;
-        private Material _boilMaterial;
         private Gradient _ballColours;
-        private ParticleSystem _secondFireball;
+
+        /// <summary>The fireball's fire, drawn at a radius of one in a frame scaled to the ball's radius each frame.</summary>
+        private Transform _fireFrame;
+        private ParticleSystem _fire;
+        private Material _fireMaterial;
+        private ParticleSystem _fireHeart;
+        private Material _fireHeartMaterial;
+        private ParticleSystem _secondFire;
+        private Material _secondMaterial;
         private ParticleSystem _ejecta;
         private ParticleSystem _stem;
         private float _stemGrowth;
@@ -249,7 +254,7 @@ namespace TerraformingReloaded.Comets
             _ = CometArt.Thump;
             _ = CometArt.SmokeSheet;
             CometArt.PrepareBillow();
-            _ = CometArt.FireballSheet;
+            CometArt.PrepareFlame();
             // As loud as the wave is strong where this machine's listener is when the show starts.
             _sound = new CometSound(gameObject, (float)_rules.Loudness(_rules.PeakKPa(_plan.Moles, Vector3.Distance(Listener(), _impact))));
             _drawn = new GameObject("Drawn").transform;
@@ -413,72 +418,39 @@ namespace TerraformingReloaded.Comets
             _capTransform.SetParent(at, false);
             _capTransform.localPosition = Vector3.up * CapHeight(0f);
 
-            // The fireball: one face as wide as the ball is now, a glowing surface boiling with
-            // bright cells and darker toward its limb, white-hot while it grows and cooling through
-            // orange and the comet's colours to a dull red; and bulges boiling off its edge, so its
-            // outline churns. Both drawn before the glow and the smoke, so the smoke covers them.
+            // The fireball: puffs of flame boiling in a frame scaled to the ball's radius as it grows, so
+            // the fire reaches as far as its heat does at every moment (CometLook.DrawnFireballShare).
+            // Its colour is its heat: white-hot while it grows, cooling through yellow, orange and the
+            // comet's colours to a dull red and then smoke, with light added over its heart so it is
+            // brightest in the middle. Drawn before the smoke, so the cloud closes over it.
             float outward = Mathf.Log(10f) / grow;
             _ballColours = Keys(
-                new[] { (hotWhite, 0f), (new Color(1f, 0.86f, 0.5f), 0.2f), (Color.Lerp(orange, _gasColour, 0.25f), 0.45f), (new Color(0.85f, 0.3f, 0.1f), 0.72f), (new Color(0.35f, 0.1f, 0.05f), 1f) },
+                new[] { (hotWhite, 0f), (new Color(1f, 0.86f, 0.5f), 0.2f), (Color.Lerp(orange, _gasColour, 0.25f), 0.45f), (new Color(0.85f, 0.3f, 0.1f), 0.72f), (new Color(0.35f, 0.1f, 0.05f), 0.9f), (new Color(0.3f, 0.26f, 0.24f), 1f) },
                 new[] { (1f, 0f), (1f, 1f) });
-            _ballFace = NewGlow("Fireball", CometArt.FireballSheet, additive: false, CometArt.BallQueue);
-            _ballFace.Soft(0.05f * r);
-            CometLayer boils = _look.Layer(_sizes, "boils");
-            float boilLife = Mathf.Clamp(0.45f * grow, 1.5f, 30f);
-            _boilMaterial = CometArt.Blended(CometArt.FireballSheet, new Color(1f, 1f, 1f, 0.5f), CometArt.BoilQueue);
-            _boils = NewParticles("Boils", _ball, _boilMaterial, boils.Count, _ball);
-            var main = _boils.main;
-            main.loop = true;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(0.7f * boilLife, boilLife);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(0.03f * r / grow, 0.08f * r / grow);
-            main.startSize = new ParticleSystem.MinMaxCurve((float)boils.PuffMinMetres, (float)boils.PuffMaxMetres);
-            main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-            main.startColor = hotWhite;
-            var shape = _boils.shape;
-            shape.enabled = true;
-            shape.shapeType = ParticleSystemShapeType.Hemisphere;
-            shape.rotation = new Vector3(-90f, 0f, 0f);
-            shape.radius = (float)_look.BallRadius(_sizes, 0.0) * 0.85f;
-            shape.radiusThickness = 0.15f;
-            if (burst)
-            {
-                Burst(_boils, boils.Count / 2, 0f);
-            }
-            SizeOverLife(_boils, 0.7f, (float)boils.GrowsTo);
-            Rotate(_boils, 0.3f * Mathf.Min(1f, 5f / grow));
-            Animate(_boils, 2f);
-            Soften(_boils, r);
-            ColourOverLife(_boils, Fade(Color.white, 1f, 0f, 0.15f));
-            ScreenShare(_boils, boils.ScreenShare);
+            _fireFrame = new GameObject("Fire").transform;
+            _fireFrame.SetParent(_ball, false);
+            _fireFrame.localScale = Vector3.one * (float)_look.BallRadius(_sizes, 0.0);
+            float flameLife = (float)CometLook.FireLife(_sizes);
+            _fireMaterial = CometArt.Blended(CometArt.FlameSheet, Color.clear, CometArt.BallQueue);
+            _fire = NewParticles("Fire", _fireFrame, _fireMaterial, _look.Layer(_sizes, "fire").Count, _fireFrame);
+            FireLayer(_fire, _look.FireReach, _look.FireDrift, _look.FirePuffMin, _look.FirePuffMax, CometLook.FireGrowth, flameLife, grow, burst);
+            _fireHeartMaterial = CometArt.Additive(CometArt.FlameSheet, Color.clear, CometArt.FireGlowQueue);
+            _fireHeart = NewParticles("Fire glow", _fireFrame, _fireHeartMaterial, _look.Layer(_sizes, "fire glow").Count, _fireFrame);
+            FireLayer(_fireHeart, CometLook.GlowReach, CometLook.GlowDrift, CometLook.GlowPuffMin, CometLook.GlowPuffMax, CometLook.GlowGrowth, flameLife, grow, burst);
 
-            // Burning: a second, larger fireball a second or two after the first, rolling orange-red.
+            // Burning: a second fire rolling up inside the first a second or two after it, redder and
+            // lasting longer, and no farther out than the first.
             if (_react.Burning > 0.02)
             {
                 float burn = (float)_react.Burning;
-                _secondFireball = NewParticles("Second fireball", _ball, Additive(CometArt.SmokeSheet, CometArt.InnerQueue), 90, _ball);
-                main = _secondFireball.main;
-                main.startLifetime = new ParticleSystem.MinMaxCurve(Mathf.Min(longest, Mathf.Max(5f, 3f * grow)), Mathf.Min(longest, Mathf.Max(9f, 5f * grow)));
-                main.startSpeed = new ParticleSystem.MinMaxCurve(0.45f * r * outward, 0.65f * r * outward);
-                main.startSize = new ParticleSystem.MinMaxCurve(r * 0.7f, r * 1.2f);
-                main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-                main.startColor = Color.white;
-                shape = _secondFireball.shape;
-                shape.enabled = true;
-                shape.shapeType = ParticleSystemShapeType.Hemisphere;
-                shape.rotation = new Vector3(-90f, 0f, 0f);
-                shape.radius = r * 0.3f;
+                _secondMaterial = CometArt.Blended(CometArt.FlameSheet, Color.clear, CometArt.BallQueue);
+                _secondFire = NewParticles("Second fire", _fireFrame, _secondMaterial, 90, _fireFrame);
+                FireLayer(_secondFire, CometLook.SecondReach, CometLook.SecondDrift, CometLook.SecondPuffMin, CometLook.SecondPuffMax, CometLook.SecondGrowth,
+                    Mathf.Min(longest, Mathf.Max(4f, 2f * grow)), grow, false);
                 if (burst)
                 {
-                    Burst(_secondFireball, Mathf.RoundToInt(20 + 60 * burn), 1.4f);
+                    Burst(_secondFire, Mathf.RoundToInt(20 + 60 * burn), 1.4f);
                 }
-                Slow(_secondFireball, outward);
-                SizeOverLife(_secondFireball, 0.6f, 1.5f);
-                Rotate(_secondFireball, 0.3f * Mathf.Min(1f, 5f / grow));
-                Animate(_secondFireball, 1f);
-                Soften(_secondFireball, r);
-                ColourOverLife(_secondFireball, Keys(
-                    new[] { (new Color(1f, 0.9f, 0.6f), 0f), (new Color(1f, 0.5f, 0.15f), 0.2f), (new Color(0.95f, 0.25f, 0.08f), 0.55f), (ember, 1f) },
-                    new[] { (0.95f, 0f), (0.85f, 0.5f), (0f, 1f) }));
             }
 
             // Ejecta: rock and ice thrown high under the world's own gravity, glowing, on trails, the
@@ -486,13 +458,13 @@ namespace TerraformingReloaded.Comets
             _ejecta = NewParticles("Ejecta", at, Additive(CometArt.Glow, CometArt.OuterQueue), 220);
             float launch = gravity > 0.05f ? (float)CometYield.LaunchSpeed(rocks, gravity) : rocks / 30f;
             float flight = gravity > 0.05f ? 2f * launch / gravity : 30f;
-            main = _ejecta.main;
+            var main = _ejecta.main;
             main.startLifetime = new ParticleSystem.MinMaxCurve(Mathf.Min(longest, Mathf.Max(2f, 0.35f * flight)), Mathf.Min(longest, Mathf.Max(3f, flight)));
             main.startSpeed = new ParticleSystem.MinMaxCurve(launch * 0.45f, launch);
             main.startSize = new ParticleSystem.MinMaxCurve(rocks * 0.006f, rocks * 0.015f);
             main.startColor = new ParticleSystem.MinMaxGradient(hotWhite, new Color(1f, 0.7f, 0.35f));
             main.gravityModifier = gravity > 0.05f ? 1f : 0f;
-            shape = _ejecta.shape;
+            var shape = _ejecta.shape;
             shape.enabled = true;
             shape.shapeType = ParticleSystemShapeType.Cone;
             shape.angle = 42f;
@@ -506,6 +478,7 @@ namespace TerraformingReloaded.Comets
                 new[] { (Color.white, 0f), (orange, 0.35f), (_gasColour, 0.7f), (ember, 1f) },
                 new[] { (1f, 0f), (1f, 0.75f), (0f, 1f) }));
             Trails(_ejecta, 0.35f, rocks * 0.01f);
+            Streak(_ejecta, 3f * rocks * 0.01f / Mathf.Max(1f, launch));
             Collide(_ejecta);
 
             // The column: dust and smoke drawn up from the ground behind the rising fireball, climbing
@@ -540,13 +513,13 @@ namespace TerraformingReloaded.Comets
             ScreenShare(_stem, stem.ScreenShare);
 
             CometLayer stemGlow = _look.Layer(_sizes, "stem glow");
-            _stemGlow = NewParticles("Stem glow", at, Additive(CometArt.SmokeSheet, CometArt.InnerQueue), stemGlow.Count);
+            _stemGlow = NewParticles("Stem glow", at, Additive(CometArt.FlameSheet, CometArt.InnerQueue), stemGlow.Count);
             main = _stemGlow.main;
             main.loop = true;
             main.startLifetime = new ParticleSystem.MinMaxCurve(2.5f, 4.5f);
             main.startSize = new ParticleSystem.MinMaxCurve((float)stemGlow.PuffMinMetres, (float)stemGlow.PuffMaxMetres);
             main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-            main.startColor = new ParticleSystem.MinMaxGradient(_bands) { mode = ParticleSystemGradientMode.RandomColor };
+            main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 0.85f, 0.62f), Color.Lerp(orange, _gasColour, 0.4f));
             shape = _stemGlow.shape;
             shape.enabled = true;
             shape.shapeType = ParticleSystemShapeType.ConeVolume;
@@ -555,11 +528,12 @@ namespace TerraformingReloaded.Comets
             shape.length = r;
             shape.rotation = new Vector3(-90f, 0f, 0f);
             SizeOverLife(_stemGlow, 0.7f, (float)stemGlow.GrowsTo);
+            Rotate(_stemGlow, 0.3f);
             Animate(_stemGlow, 1f);
             Soften(_stemGlow, r);
             ColourOverLife(_stemGlow, Keys(
-                new[] { (new Color(1f, 0.9f, 0.6f), 0f), (Color.white, 0.4f), (new Color(0.6f, 0.3f, 0.2f), 1f) },
-                new[] { (1f, 0f), (0.6f, 0.5f), (0f, 1f) }));
+                new[] { (new Color(1f, 0.92f, 0.7f), 0f), (new Color(1f, 0.58f, 0.22f), 0.4f), (new Color(0.45f, 0.14f, 0.06f), 1f) },
+                new[] { (0f, 0f), (0.9f, 0.12f), (0.6f, 0.5f), (0f, 1f) }));
 
             // The cap: a ring of cloud rolling over where the column stops rising, in the comet's
             // colours, its sunlit top lighter and its underside in shadow, lit warm by the fireball
@@ -583,7 +557,7 @@ namespace TerraformingReloaded.Comets
                 Shaded(_bands, 0.6f * (1f - 0.5f * steam), Color.Lerp(new Color(0.4f, 0.36f, 0.33f), new Color(0.8f, 0.82f, 0.85f), steam), new[] { (0.5f, 0.95f), (0.75f, 0.9f) }));
 
             CometLayer capGlow = _look.Layer(_sizes, "cap glow");
-            _capGlow = NewParticles("Cap glow", _capTransform, Additive(CometArt.SmokeSheet, CometArt.InnerQueue), capGlow.Count, _capTransform);
+            _capGlow = NewParticles("Cap glow", _capTransform, Additive(CometArt.FlameSheet, CometArt.InnerQueue), capGlow.Count, _capTransform);
             main = _capGlow.main;
             main.loop = true;
             main.startLifetime = new ParticleSystem.MinMaxCurve(0.6f * FireLife(), FireLife());
@@ -598,6 +572,7 @@ namespace TerraformingReloaded.Comets
             shape.rotation = new Vector3(90f, 0f, 0f);
             Slow(_capGlow, outward);
             SizeOverLife(_capGlow, 0.7f, (float)capGlow.GrowsTo);
+            Rotate(_capGlow, 0.2f);
             Animate(_capGlow, 1f);
             ColourOverLife(_capGlow, Fade(Color.white, 0.8f, 0f, 0.2f));
 
@@ -734,6 +709,7 @@ namespace TerraformingReloaded.Comets
                 new[] { (Color.white, 0f), (orange, 0.5f), (ember, 1f) },
                 new[] { (1f, 0f), (1f, 0.8f), (0f, 1f) }));
             Trails(_debrisRain, 0.22f, rocks * 0.004f);
+            Streak(_debrisRain, 3f * rocks * 0.0035f / Mathf.Max(1f, gravity > 0.05f ? Mathf.Sqrt(2f * gravity * apex) : apex / fall));
             Collide(_debrisRain);
 
             // The flash: the view whites out, how much depending on whether the player was facing it.
@@ -758,7 +734,7 @@ namespace TerraformingReloaded.Comets
             _flashIrradiance = (float)CometYield.Shipped.FlashIrradiance(_sizes.Kilotons, Vector3.Distance(_camera.transform.position, _drawn.TransformPoint(_impact)));
 
             Budget();
-            foreach (ParticleSystem system in new[] { _boils, _secondFireball, _ejecta, _stem, _stemGlow, _capTop, _capUnder, _capGlow, _groundDust, _fog, _haze, _shimmer, _debrisRain })
+            foreach (ParticleSystem system in new[] { _fire, _fireHeart, _secondFire, _ejecta, _stem, _stemGlow, _capTop, _capUnder, _capGlow, _groundDust, _fog, _haze, _shimmer, _debrisRain })
             {
                 if (system != null)
                 {
@@ -819,6 +795,46 @@ namespace TerraformingReloaded.Comets
             Animate(system, 1f);
             Billows(system, 0.1f);
             ScreenShare(system, layer.ScreenShare);
+        }
+
+        /// <summary>
+        /// One layer of the fireball, in its frame at a radius of one: puffs of flame made anywhere inside
+        /// <paramref name="reach"/>, drifting out at most <paramref name="drift"/> over their life, born
+        /// <paramref name="puffMin"/> to <paramref name="puffMax"/> across and growing by
+        /// <paramref name="growth"/>, each one bright when it wells up and darker as it dies, so the
+        /// fire churns. CometLook holds how far out that draws it.
+        /// </summary>
+        private void FireLayer(ParticleSystem system, double reach, double drift, double puffMin, double puffMax, double growth, float life, float grow, bool burst)
+        {
+            var main = system.main;
+            main.loop = true;
+            main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+            // One cycle as long as the show, so the opening burst is not fired again each time a shorter cycle loops.
+            main.duration = Mathf.Max(main.duration, EndSeconds);
+            main.startLifetime = new ParticleSystem.MinMaxCurve((float)CometLook.FireLifeFrom * life, life);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0f, (float)drift / life);
+            main.startSize = new ParticleSystem.MinMaxCurve((float)puffMin, (float)puffMax);
+            main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            main.startColor = new ParticleSystem.MinMaxGradient(new Color(0.72f, 0.72f, 0.72f), Color.white);
+            var shape = system.shape;
+            shape.enabled = true;
+            shape.shapeType = ParticleSystemShapeType.Sphere;
+            shape.radius = (float)reach;
+            shape.radiusThickness = 1f;
+            if (burst)
+            {
+                Burst(system, _look.OpeningBurst(main.maxParticles, CometLook.FireLifeFrom * life, life), 0f);
+            }
+            SizeAlongLife(system, (float)growth);
+            Rotate(system, 0.4f * Mathf.Min(1f, 5f / grow));
+            Animate(system, Mathf.Max(1f, Mathf.Round(life / 2.5f)));
+            Soften(system, (float)_sizes.FireballMetres);
+            ColourOverLife(system, Keys(
+                new[] { (Color.white, 0f), (new Color(0.82f, 0.82f, 0.82f), 0.6f), (new Color(0.6f, 0.6f, 0.6f), 1f) },
+                new[] { (0f, 0f), (1f, 0.12f), (1f, 0.55f), (0f, 1f) }));
+            ScreenShare(system, 0.8);
+            // Flame has no up or down: any turn and either mirror, so neighbours differ.
+            system.GetComponent<ParticleSystemRenderer>().flip = new Vector3(0.5f, 0.5f, 0f);
         }
 
         /// <summary>Seconds the fire's glow takes to fade: the fireball's growth and a cooling after, longer when it burns.</summary>
@@ -1285,22 +1301,25 @@ namespace TerraformingReloaded.Comets
             _flashCore.Show(_impact + Vector3.up * (ballHeight + 0.3f * ballRadius), 2.5f * ballRadius, Color.Lerp(new Color(1f, 0.8f, 0.5f), Color.white, Mathf.Exp(-s / 0.7f)),
                 _late ? 0f : (float)_look.CoreGain(s, peak, _flashIrradiance), 1f);
 
-            // The fireball's face: as wide as the ball now, its cells boiling a cycle every few
-            // seconds (slower the bigger it is) and turning slowly, white-hot while it grows, then
-            // cooling through orange to a dull red and fading as the cloud closes over it.
+            // The fireball: its frame scaled to the ball's radius now; its fire tinted by its heat, past
+            // white while it grows and cooling to a dull red and then smoke, and fed with new flame while it
+            // glows; the light over its heart fading faster than the fire, so the middle cools last of all
+            // to the eye but the whole of it dulls.
+            _fireFrame.localScale = Vector3.one * Mathf.Max(0.01f, ballRadius);
             Color ballColour = _ballColours.Evaluate(1f - heat);
-            float faceAlpha = Mathf.Clamp01(heat / 0.15f);
-            float cycle = Mathf.Max(1.5f, 0.5f * grow);
-            _ballFace.Roll = s * 10f * Mathf.Min(1f, 5f / grow);
-            _ballFace.Frame(Mathf.FloorToInt(s / cycle * CometArt.SheetTiles * CometArt.SheetTiles), CometArt.SheetTiles);
-            _ballFace.Show(_impact + Vector3.up * (ballHeight + 0.15f * ballRadius), 2.06f * ballRadius, ballColour, 0.7f + 1.3f * heat, faceAlpha);
-            var shape = _boils.shape;
-            shape.radius = 0.85f * ballRadius;
-            var main = _boils.main;
-            float boilBright = 0.5f + 0.5f * heat;
-            main.startColor = new Color(ballColour.r * boilBright, ballColour.g * boilBright, ballColour.b * boilBright, faceAlpha);
-            var emission = _boils.emission;
-            emission.rateOverTime = heat > 0.2f ? _boils.main.maxParticles / Mathf.Max(0.5f, _boils.main.startLifetime.constantMax) : 0f;
+            Tint(_fireMaterial, ballColour * (0.8f + 1.2f * heat), Mathf.Clamp01(heat / 0.1f));
+            Tint(_fireHeartMaterial, ballColour * (1.2f * heat * heat * glowGain), 1f);
+            float fireFeed = (float)_look.FireFeed(heat);
+            var emission = _fire.emission;
+            emission.rateOverTime = (float)_look.FedRate(_fire.main.maxParticles, _fire.main.startLifetime.constantMax, s, fireFeed);
+            emission = _fireHeart.emission;
+            emission.rateOverTime = (float)_look.FedRate(_fireHeart.main.maxParticles, _fireHeart.main.startLifetime.constantMax, s, fireFeed);
+            if (_secondFire != null)
+            {
+                float second = Mathf.Max(heat, 0.6f * Mathf.Exp(-Mathf.Max(0f, s - 1.4f) / fireLife));
+                Color secondColour = Color.Lerp(_ballColours.Evaluate(1f - second), new Color(1f, 0.35f, 0.1f), 0.35f * burning);
+                Tint(_secondMaterial, secondColour * (0.8f + 1.2f * second), Mathf.Clamp01(second / 0.1f));
+            }
 
             _fireGlow.Show(_impact + Vector3.up * (ballHeight + 0.3f * ballRadius), 2.6f * ballRadius * (1f + 0.4f * burning),
                 Color.Lerp(Color.Lerp(new Color(1f, 0.55f, 0.2f), new Color(1f, 0.35f, 0.1f), burning), _gasColour, Mathf.Clamp01(s / Mathf.Max(8f, grow))), 0.8f * heat * glowGain, 1f);
@@ -1342,7 +1361,7 @@ namespace TerraformingReloaded.Comets
             // The stem's puffs climb from the root to the cap over their life, growing to the
             // column's width there; the curve is set again only when that width has moved on.
             float stemLength = Mathf.Max(r, capHeight);
-            main = _stem.main;
+            var main = _stem.main;
             float stemLife = main.startLifetime.constantMax;
             main.startSpeed = new ParticleSystem.MinMaxCurve(0.9f * stemLength / stemLife, 1.1f * stemLength / stemLife);
             float growth = (float)(CometLook.StemRadius(_sizes, stemLength) / CometLook.StemRadius(_sizes, 0.0));
@@ -1351,7 +1370,7 @@ namespace TerraformingReloaded.Comets
                 _stemGrowth = growth;
                 SizeAlongLife(_stem, _stemGrowth);
             }
-            shape = _stemGlow.shape;
+            var shape = _stemGlow.shape;
             shape.length = Mathf.Min(Mathf.Max(r, ballHeight + r), 3f * r);
             main = _stemGlow.main;
             main.startSpeed = new ParticleSystem.MinMaxCurve(0.5f * rise, rise);
@@ -1369,7 +1388,7 @@ namespace TerraformingReloaded.Comets
             emission = _stem.emission;
             emission.rateOverTime = (float)_look.FedRate(_stem.main.maxParticles, stemLife, s, feed);
             emission = _stemGlow.emission;
-            emission.rateOverTime = s < 4f * fireLife ? 20f * Mathf.Exp(-s / (0.5f * fireLife)) * fire : 0f;
+            emission.rateOverTime = s < 4f * fireLife ? (float)_look.FedRate(_stemGlow.main.maxParticles, _stemGlow.main.startLifetime.constantMax, s, Mathf.Exp(-s / (0.5f * fireLife)) * fire) : 0f;
             float capFrom = Mathf.Min(2f, 0.2f * grow);
             foreach (ParticleSystem cap in new[] { _capTop, _capUnder })
             {
@@ -1378,7 +1397,7 @@ namespace TerraformingReloaded.Comets
                 emission.rateOverTime = s > capFrom ? (float)_look.FedRate(cap.main.maxParticles, capLife, s, feed) : 0f;
             }
             emission = _capGlow.emission;
-            emission.rateOverTime = s > 1.5f && s < 2.5f * fireLife ? 10f * Mathf.Exp(-(s - 1.5f) / (0.7f * fireLife)) * fire : 0f;
+            emission.rateOverTime = s > 1.5f && s < 2.5f * fireLife ? (float)_look.FedRate(_capGlow.main.maxParticles, _capGlow.main.startLifetime.constantMax, s, Mathf.Exp(-(s - 1.5f) / (0.7f * fireLife)) * fire) : 0f;
             emission = _debrisRain.emission;
             emission.rateOverTime = s > 4f && s < 35f ? 7f * Mathf.Exp(-(s - 4f) / 12f) : 0f;
             if (_fog != null)
@@ -1402,9 +1421,10 @@ namespace TerraformingReloaded.Comets
             {
                 _milestones.RemoveAt(0);
                 Log.Info(string.Format(CultureInfo.InvariantCulture,
-                    "[TR comet] event {0} at {1:0.0} s: fireball {2:N0} m at {3:N0} m up, heat {4:0.00}; stem {5:N0} m long, {6:N0} m wide at the root and {7:N0} m at the cap, puffs climbing {8:N0} m/s; cap {9:N0} m up, {10:N0} m across, underside warmth {11:0.00}; flash {12:0.00}, light {13:0.0}; sky {14:0.00} dimmer; live particles {15:N0}",
+                    "[TR comet] event {0} at {1:0.0} s: fireball {2:N0} m at {3:N0} m up, its fire drawn out to {16:N0} m, heat {4:0.00}, {17:N0} flames alive; stem {5:N0} m long, {6:N0} m wide at the root and {7:N0} m at the cap, puffs climbing {8:N0} m/s; cap {9:N0} m up, {10:N0} m across, underside warmth {11:0.00}; flash {12:0.00}, light {13:0.0}; sky {14:0.00} dimmer; live particles {15:N0}",
                     _event.Sequence, s, ballRadius, ballHeight, heat, stemLength, 2.0 * CometLook.StemRadius(_sizes, 0.0), 2.0 * CometLook.StemRadius(_sizes, stemLength), stemLength / stemLife,
-                    capHeight, 2f * capRadius, warmth, overlay, _flashLight.intensity, CometSky.Dim, LiveParticles()));
+                    capHeight, 2f * capRadius, warmth, overlay, _flashLight.intensity, CometSky.Dim, LiveParticles(), ballRadius * CometLook.ShippedDrawnFireballShare,
+                    _fire.particleCount + _fireHeart.particleCount + (_secondFire != null ? _secondFire.particleCount : 0)));
             }
 
             if (_shakeFrom >= 0f)
@@ -1726,6 +1746,21 @@ namespace TerraformingReloaded.Comets
             system.GetComponent<ParticleSystemRenderer>().flip = new Vector3(0.5f, 0f, 0f);
         }
 
+        /// <summary>A material's tint as the legacy particle shaders take it, which double it: <paramref name="colour"/> 1 is the texture's own.</summary>
+        private static void Tint(Material material, Color colour, float alpha)
+        {
+            material.SetColor(material.HasProperty("_TintColor") ? "_TintColor" : "_Color", new Color(0.5f * colour.r, 0.5f * colour.g, 0.5f * colour.b, 0.5f * Mathf.Clamp01(alpha)));
+        }
+
+        /// <summary>Draws each particle drawn out along its flight, longer the faster it goes: a streak of glowing rock, not a ball.</summary>
+        private static void Streak(ParticleSystem system, float secondsOfFlight)
+        {
+            ParticleSystemRenderer renderer = system.GetComponent<ParticleSystemRenderer>();
+            renderer.renderMode = ParticleSystemRenderMode.Stretch;
+            renderer.velocityScale = Mathf.Max(0f, secondsOfFlight);
+            renderer.lengthScale = 1f;
+        }
+
         private static void ColourOverLife(ParticleSystem system, Gradient gradient)
         {
             var colour = system.colorOverLifetime;
@@ -1884,30 +1919,9 @@ namespace TerraformingReloaded.Comets
 
             public void Hide() => _renderer.enabled = false;
 
-            /// <summary>Degrees the quad is turned about the line to the eye.</summary>
-            public float Roll;
-
-            /// <summary>Shows one frame of a sheet of tiles by tiles, top-left first, as a particle system steps through it.</summary>
-            public void Frame(int index, int tiles)
-            {
-                int frames = tiles * tiles;
-                int f = ((index % frames) + frames) % frames;
-                _material.mainTextureScale = new Vector2(1f / tiles, 1f / tiles);
-                _material.mainTextureOffset = new Vector2(f % tiles / (float)tiles, (tiles - 1 - f / tiles) / (float)tiles);
-            }
-
-            /// <summary>Fades the quad against the ground over this many metres rather than the art's 30.</summary>
-            public void Soft(float metres)
-            {
-                if (_material.HasProperty("_InvFade"))
-                {
-                    _material.SetFloat("_InvFade", 1f / Mathf.Max(30f, metres));
-                }
-            }
-
             public void Face(Vector3 eye, Quaternion facing)
             {
-                _transform.rotation = Flat ? Quaternion.Euler(90f, 0f, 0f) : Roll != 0f ? facing * Quaternion.Euler(0f, 0f, Roll) : facing;
+                _transform.rotation = Flat ? Quaternion.Euler(90f, 0f, 0f) : facing;
             }
         }
     }
