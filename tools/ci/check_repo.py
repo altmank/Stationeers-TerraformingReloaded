@@ -52,6 +52,8 @@ try:
          'About.xml has a name, author, version and description')
     description = (about.find('Description').text or '') if about.find('Description') is not None else ''
     need(len(description) < 8000, 'About.xml description is under the Workshop limit of 8000 characters (%d)' % len(description))
+    changelog = (about.find('ChangeLog').text or '').strip() if about.find('ChangeLog') is not None else ''
+    need(changelog.splitlines()[:1] == ['v' + (version or '?')], 'About.xml <ChangeLog> starts with this version, v%s' % version)
 except ET.ParseError as e:
     need(False, 'About.xml parses: %s' % e)
 
