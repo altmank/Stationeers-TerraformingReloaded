@@ -200,7 +200,7 @@ namespace TerraformingReloaded.Comets
             {
                 return "the landing would have " + wrong;
             }
-            string refused = CometMap.Deorbited(comet.Id, landing);
+            string refused = CometMap.BroughtDown(comet.Id, landing);
             if (refused != null)
             {
                 return refused;

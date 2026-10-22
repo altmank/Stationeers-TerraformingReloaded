@@ -720,10 +720,10 @@ namespace TerraformingReloaded.Comets
         }
 
         /// <summary>
-        /// Host, main thread: a parked comet's burn has fired. It leaves the map and becomes a fall, in one
+        /// Host, main thread: a parked comet's burn has ended, bringing it down. It leaves the map and becomes a fall, in one
         /// change; everyone is told at once. Null on success, else why not.
         /// </summary>
-        internal static string Deorbited(int id, CometLanding landing)
+        internal static string BroughtDown(int id, CometLanding landing)
         {
             lock (Changes)
             {
