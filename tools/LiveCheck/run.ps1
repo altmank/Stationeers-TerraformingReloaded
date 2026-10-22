@@ -358,6 +358,11 @@ $root = Split-Path (Split-Path $PSScriptRoot)
 $exe = Join-Path $GameDir 'rocketstation.exe'
 if (-not (Test-Path $exe)) { throw "Stationeers not found at '$GameDir'." }
 if (Get-Process rocketstation -ErrorAction SilentlyContinue) { throw 'Stationeers is running. Close it first.' }
+# No test launch may register with Steam (tools/SteamGuard.ps1). Every instance here runs in batch mode, where the
+# game never starts its Steam client; this refuses to start while Steam reports a game here and stops the
+# instance the moment it does.
+. (Join-Path (Split-Path $PSScriptRoot) 'SteamGuard.ps1')
+if (-not $Clean) { Assert-SteamQuiet 'before the run' }
 # The game's install is only read (to compile against); with -TestServer every launch, file and save is
 # the test server's. $runDir is where the instance runs and logs; $saveDir where its saves land.
 $runDir = $GameDir
@@ -493,11 +498,13 @@ function Invoke-Game([string[]]$arguments, [hashtable]$environment, [scriptblock
     foreach ($key in $environment.Keys) { Set-Item "Env:$key" $environment[$key] }
     # A dedicated server starts a world in the difficulty it is told; the game's own -new takes the default.
     if ($TestServer -and $arguments[0] -eq '-new' -and $arguments.Count -eq 2) { $arguments = $arguments + @('Creative') }
+    Assert-SteamQuiet "before the instance for $what"
     $script:game = Start-Process $exe -WorkingDirectory $runDir -PassThru -ArgumentList (@('-batchmode', '-nographics', '-logFile', "`"$unityLog`"") + $arguments)
     Write-Host "Started headless instance, PID $($script:game.Id): waiting for $what"
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 3
+        try { Assert-SteamQuiet "while the instance runs ($what)" } catch { Stop-Game; throw }
         if ($script:game.HasExited) { throw "The instance exited early (code $($script:game.ExitCode)). See $unityLog" }
         # The test server's policy: it never runs beside the owner's game.
         if ($TestServer -and (Get-Process rocketstation -ErrorAction SilentlyContinue)) { Stop-Game; throw "The owner's game started: the test server was stopped." }

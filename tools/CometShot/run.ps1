@@ -71,6 +71,13 @@ $root = Split-Path (Split-Path $PSScriptRoot)
 $exe = Join-Path $GameDir 'rocketstation.exe'
 if (-not (Test-Path $exe)) { throw "Stationeers not found at '$GameDir'." }
 if (Get-Process rocketstation -ErrorAction SilentlyContinue) { throw 'Stationeers is running. Close it first.' }
+# No test launch may register with Steam: tools/SteamGuard.ps1, or the copy run-bt.ps1 stages beside this script.
+# The instance runs in batch mode, where the game never starts its Steam client; this refuses to start while
+# Steam reports a game here and stops the instance the moment it does.
+$guard = @((Join-Path $PSScriptRoot 'SteamGuard.ps1'), (Join-Path (Split-Path $PSScriptRoot) 'SteamGuard.ps1')) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $guard) { throw 'SteamGuard.ps1 not found beside this script or in tools\.' }
+. $guard
+Assert-SteamQuiet 'before the launch'
 
 # What a run creates in the game folder and removes afterwards.
 $names = 'mods', 'saves', 'scripts', 'thumbnails', 'modconfig.xml', 'modrepos.xml'
@@ -153,6 +160,7 @@ try {
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 3
+        Assert-SteamQuiet 'while the instance runs'
         if ($game.HasExited) { throw "The instance exited early (code $($game.ExitCode)). See $unityLog" }
         if (Test-Path (Join-Path $Out 'done.txt')) { break }
     }
@@ -165,7 +173,7 @@ try {
     if (-not (Select-String -Path $bepLog -SimpleMatch -Quiet -Pattern 'CometShot: comets on PASS')) {
         throw "CometShot FAILED: no 'CometShot: comets on PASS' line in the log, so no comet was fired. See $bepLog"
     }
-    Write-Host 'CometShot OK: comets on, the comet fired, every shot taken'
+    Write-Host "CometShot OK: comets on, the comet fired, every shot taken, Steam's RunningAppID 0 at all $($SteamGuard.Reads) reads"
 }
 finally {
     if ($game -and -not $game.HasExited) {

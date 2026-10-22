@@ -7,6 +7,7 @@ comet, with a late join and a save and load in the middle. For bt, run by the bt
 | File | What it is |
 |---|---|
 | `Stage8.cs`, `ServerDriver.cs`, `ClientDriver.cs`, `Stage8.csproj`, `About/` | The driver, one BepInEx plugin (`TRStage8.dll`) for both ends. `TR_STAGE8_ROLE` says which end, `TR_STAGE8_PHASE` which launch. It never touches `Mod.Networking`: the two games talk through the game and the mod, the two drivers through small files in the run's folder |
+| `NoSteam/` | `TRStage8NoSteam.dll`, a plain BepInEx plugin in the client copy's `BepInEx\plugins` that keeps the client off Steam (see "No Steam" below) |
 | `setup.ps1` | Makes `G:\TRStage8\server`, `client`, `server-data` and `client-data`. Run once, and again after a game or LaunchPad update |
 | `run.ps1` | The orchestrator: builds, checks, starts and stops every process by its PID, judges, writes the verdict. Runs in the desktop session |
 | `task.ps1` | Starts `run.ps1` in a logged-on user's desktop session through a one-off scheduled task, from ssh, and waits for it |
@@ -21,8 +22,9 @@ copies it aside into the run's folder before the client first starts and puts it
 
 It only reads: bt's Steam client install (`setup.ps1` copies it), an installed dedicated server's game files
 (`setup.ps1 -ServerSource`, only `rocketstation_DedicatedServer.exe`, `rocketstation_DedicatedServer_Data`,
-`MonoBleedingEdge` and the other top-level `.exe` and `.dll`), and the `setting.xml` files under
-`G:\StationeersDedicated` (to pick a port none of those servers uses). It never reads or writes
+`MonoBleedingEdge` and the other top-level `.exe` and `.dll`), the `setting.xml` files under
+`G:\StationeersDedicated` (to pick a port none of those servers uses), and Steam's `RunningAppID` in the loaded
+user hives (see "No Steam"). It never reads or writes
 `G:\StationeersTest*`, `G:\StationeersGenTest`, bt's real saves or any other server's folder or tab, and never
 stops a process it did not start: every stop is by a PID it recorded, and only when that process's executable is
 under `G:\TRStage8`.
@@ -49,8 +51,37 @@ between them. bt's Steam client updates itself, so run `setup.ps1` again after a
 
 The client copy is a mirror of `G:\SteamLibrary\steamapps\common\Stationeers` without its `mods`, `saves`,
 `scripts`, `thumbnails`, `setting.xml`, `modconfig.xml`, `BepInEx\config`, `BepInEx\plugins` (but
-StationeersLaunchPad) and logs. Both installs get their own `BepInEx\config\stationeers.launchpad.cfg`:
+StationeersLaunchPad), logs, `steam_api64.dll`, `steam_api.dll` and `steam_appid.txt` (`-KeepSteamApi` keeps the
+two libraries), with the NoSteam plugin built against it and installed in `BepInEx\plugins\TRStage8NoSteam`. A
+copy made before the plugin existed has Steam: run `setup.ps1 -SkipServer` again. Both installs get their own `BepInEx\config\stationeers.launchpad.cfg`:
 `SavePathOverride` to their own data folder, Steam off, no update, news, repo or server pack checks, no countdowns.
+
+## No Steam
+
+No test launch of the game may register with Steam. A game that does marks the account as playing
+(`Software\Valve\Steam\RunningAppID` in the user's registry hive holds the game's app id while it runs), and the
+same account cannot then play on another machine. The dedicated server runs in batch mode, where the game never
+starts its Steam client (`SteamTransport.InitClient` returns at once). The rendered client is not in batch mode:
+the game starts the Steam client from `GameManager.Awake` (`NetworkManager.Init`, `MetaServerTransport.InitClient`,
+`SteamTransport.InitClient`, `SteamClient.Init(544550)`), and LaunchPad's `DisableSteam` does not stop that, only
+LaunchPad's own Workshop listing. A client copy without the plugin registers with the machine's Steam client
+(seen on bt: RunningAppID 544550 while the client ran).
+Enforced in four places:
+
+| Where | What |
+|---|---|
+| `NoSteam` plugin | Loaded by BepInEx's chainloader from `Application`'s static constructor, before the first scene and so before `GameManager.Awake`; a LaunchPad mod such as `TRStage8.dll` loads too late. Its Harmony prefixes skip `SteamTransport.InitClient`, the path a batch-mode game takes, and refuse every `SteamClient.Init` and `SteamServer.Init`, whoever calls them. Once a second it checks `SteamClient.IsValid` (shut down at once and judged FAIL if it is ever true) and RunningAppID in every user hive the client can read |
+| the client copy | No `steam_api64.dll`, `steam_api.dll` or `steam_appid.txt`, so nothing in the process could reach Steam even if it got past the plugin. Facepunch.Steamworks is the only assembly in the install that loads the Steam API, and nothing in the game, LaunchPad or LaunchPadBooster calls `SteamAPI_RestartAppIfNecessary`. `rocketstation.exe` has no Steam DRM wrapper section |
+| `run.ps1` | Refuses to start, and refuses each launch, while RunningAppID is non-zero in any user hive it can read (someone is playing on bt); reads it every 2 s while a game of the run runs and, the moment it is non-zero, stops the run's games by their PIDs and fails the run. Refuses a client copy without the plugin, and builds and installs the plugin from this checkout before the run |
+| `task.ps1` | The same refusal before it creates the task; reads RunningAppID every 5 s from ssh for the whole run, and the moment it is non-zero stops the server and the client by the PIDs in `server.pid` and `client.pid` (only when that PID's executable is under `G:\TRStage8`), leaves `steam.tripped` in the run's folder, which `run.ps1` stops and fails on, and exits 1 |
+
+The same refusal and the same reads every few seconds, through `tools/SteamGuard.ps1`, guard `tools/LiveCheck`,
+`tools/CometShot` and `tools/Timelapse`, whose instances all run in batch mode.
+
+Without Steam the client's player is the one in the machine's PlayerCookie (copied aside and put back by the run):
+its stored name and client id, or `Recruit` and a random id if there is none (`PlayerCookie.Load`). The join needs
+no Steam: the server checks only the blacklist, the password and the game's version (`NetworkServer.VerifyConnection`),
+`join 127.0.0.1:<port>` goes over RakNet, and the Steam auth blob message the game defines is never sent or handled.
 
 ## Run
 
@@ -160,6 +191,7 @@ From the client driver:
 | `client sky body` | comet A's direction at the server's clock, worked out here from this game's own body, within 1e-6 of the server's; the game's body within 0.01 degrees of the rule now |
 | `client burn and map motherboard icon` | the server's burn of A at the server's clock worked out here from this game's own copy: what it gave and threw within 1e-9 of the server's, the point it committed A at within 1e-6 m, where it lands if it ends then within 1e-6 m; this game's icon the rule's for its own clock; and the Map motherboard's panel draws that icon |
 | `client fall A` | this game's copy of A's fall: the same landing point, clock and moles as the server's |
+| `client no Steam first`, `... late`, `... rejoin` | from the NoSteam plugin, once the game's `NetworkManager.Init` has run: all three prefixes in place, the game's own call to `SteamTransport.InitClient` refused (which proves the plugin was in place before it), `SteamClient.IsValid` false, RunningAppID 0 in every user hive the client can read; the line also says whether the Steam API library and an app id file are in the install. A second line for the same launch, FAIL, if the Steam client is ever valid or RunningAppID ever non-zero while it runs |
 | `server mods and paths make`, `... load`, `client mods and paths first`, `... late`, `... rejoin` | that launch loaded exactly `TerraformingReloaded.dll` and `TRStage8.dll`, one each, from its own data folder's `mods`, nothing from the Workshop, and the game's data path is its own data folder. A launch that fails this stops at once, before it joins or saves anything |
 | `client stood A`, `client stood B` | the player was moved to the spot for A (the wave's 300 kPa) and for B (a corner of the world) and turned the way asked, and within 45 s both this game (within 2 m, the body and the camera within 3 degrees, standing on terrain colliders within 3 m of the voxel ground: after the move the body is held at the spot until the terrain built for it has a collider under it) and the server (its copy of the body within 3 m and 5 degrees, from what this game sends) have it there. The move is the one `Human.ForceSetPosition` makes on a host, on the player's own game (the place, the transform, the rigidbody, no momentum, the interpolation reset); the turn is the camera controller's `RotationY`, as the game's scripted spawns set it. A new player arrives seated in a landing capsule: the driver first leaves it the game's way (`Human.ExitAnything`, what the movement keys call), and the server, if the capsule is still locked a minute after it first sees the player in it, opens and unlocks it as the end of a landing does. A line that fails says the player's state, the rigidbody's and the camera's. B is called only after its line |
 | `client impact event A` | this game's event for A: the server's sequence, point, clock and moles, its show playing and drawn 10 s before the impact |
@@ -187,6 +219,7 @@ From `run.ps1`, out of the logs:
 | `server late site line` | C's site, with nobody online, from `(the world origin)`, not the server's own scene camera |
 | `client late show line` | C reached the client `X s after it began` and its show `joined at t=X`, X above 0 |
 | `server landed line` | the mod's `comet D landed at clock X` after the load, X the saved clock within the game's frame |
+| `no Steam` | RunningAppID read before every launch and every 2 s while a game ran, in every user hive readable here, 0 every time, and `task.ps1` left no `steam.tripped` |
 | `no errors` | no stack frame of the mod or the driver, no error either logged, no index out of range and no list changed under a reader, in any log |
 
 ## The pictures
@@ -202,7 +235,8 @@ and where the player stood.
 Before every launch `run.ps1` writes the data folder's `modconfig.xml` again with only the core and the two
 mods, and sets LaunchPad's `SavePathOverride`, `DisableSteam`, `RetainWorkshopMods = false` and server packs off.
 The game's own mod menu, at the main menu, adds every Workshop item Steam lists to `modconfig.xml`, enabled
-(`WorkshopMenu.GetModFolders`, `ModData.CreateFrom`), and the client's game has Steam; with Steam off,
+(`WorkshopMenu.GetModFolders`, `ModData.CreateFrom`) when the game has Steam, as a client copy without the NoSteam
+plugin did; with Steam off,
 LaunchPad lists the Workshop mods `modconfig.xml` already holds (`RetainWorkshopMods`), so a second launch used to
 load bt's Workshop mods, the published Terraforming Reloaded among them, or stop on LaunchPad's question about mods
 outside its pack. Before every client launch it also waits until nothing runs from `G:\TRStage8\client` (stopping,
@@ -214,8 +248,9 @@ kept, and is tried once more.
 
 ## Not known before the first run
 
-- Whether a copied client outside Steam starts without asking for Steam, and which name and client id it gets
-  (`Recruit` and a random id without Steam, from the code). The driver takes whatever the client reports.
+- Whether the client starts and joins with no Steam at all (the NoSteam plugin and no Steam API library), and
+  which name and client id it gets (the PlayerCookie's, or `Recruit` and a random id, from the code). The driver
+  takes whatever the client reports.
 - Whether a loose Rocket Control motherboard opens the rocket screen (from the code it needs no computer; the
   research left it open), and whether the Map motherboard's panel updates loose (the driver calls its update
   itself).

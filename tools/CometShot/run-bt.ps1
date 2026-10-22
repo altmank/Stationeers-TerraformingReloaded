@@ -45,6 +45,7 @@ $stage = Join-Path $env:TEMP 'tr-cometshot-stage'
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Path (Join-Path $stage 'rig\About'), (Join-Path $stage 'mod\About') -Force | Out-Null
 Copy-Item (Join-Path $PSScriptRoot 'run.ps1') (Join-Path $stage 'rig')
+Copy-Item (Join-Path (Split-Path $PSScriptRoot) 'SteamGuard.ps1') (Join-Path $stage 'rig')
 Copy-Item (Join-Path $PSScriptRoot 'About\*') (Join-Path $stage 'rig\About')
 Copy-Item (Join-Path $PSScriptRoot 'bin\Release\TRCometShot.dll') (Join-Path $stage 'rig')
 Copy-Item (Join-Path $root 'About\*') (Join-Path $stage 'mod\About')
