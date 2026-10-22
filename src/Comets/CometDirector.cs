@@ -223,11 +223,11 @@ namespace TerraformingReloaded.Comets
             {
                 CometMap.Fault("the comets on the space map stopped being stepped this frame: " + e.Message);
             }
-            // The parked comets in the sky, then the rockets aiming them, which read the sky.
+            // The parked comets in the sky, then the dishes commanding them, which read the sky.
             try
             {
                 CometSkyBodies.Step();
-                CometAim.Step();
+                CometFireControl.Step();
             }
             catch (Exception e)
             {

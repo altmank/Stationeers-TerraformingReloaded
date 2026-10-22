@@ -15,7 +15,7 @@ namespace TerraformingReloaded.Comets
     ///   terraform comet make [&lt;site&gt; &lt;mol&gt; &lt;gas&gt;[:&lt;share&gt;] ... engines=&lt;n&gt; fuel=&lt;mol&gt;]
     ///   terraform comet send &lt;id&gt;
     ///   terraform comet list
-    ///   terraform comet discover / rocket / arrive (CometStaging)
+    ///   terraform comet discover / rocket / arrive / down (CometStaging)
     /// list answers anywhere, from that machine's own copy of the comets; the rest are host only.
     /// </summary>
     internal static class CometMapVerb
@@ -38,6 +38,7 @@ namespace TerraformingReloaded.Comets
                 case "discover":
                 case "rocket":
                 case "arrive":
+                case "down":
                     return true;
                 default:
                     return false;
@@ -78,6 +79,8 @@ namespace TerraformingReloaded.Comets
                     return CometStaging.Discover(args);
                 case "rocket":
                     return CometStaging.RocketVerb(args);
+                case "down":
+                    return CometStaging.Down(args);
                 default:
                     return CometStaging.Arrive(args);
             }
@@ -227,6 +230,7 @@ namespace TerraformingReloaded.Comets
                 return text.Append(" None. terraform comet make puts one at a site.").ToString();
             }
             double now = CometEvent.Clock;
+            BurnView[] burns = CometFireControl.Burns();
             foreach (LandingView landing in falling)
             {
                 text.AppendLine();
@@ -261,6 +265,14 @@ namespace TerraformingReloaded.Comets
                         break;
                     case MapCometState.Arrived:
                         text.Append(string.Format(c, "in orbit at {0}, {1:N0} mol of fuel left", to, comet.FuelLeft));
+                        BurnView burn = Array.Find(burns, b => b.CometId == comet.Id);
+                        if (burn.CometId == comet.Id)
+                        {
+                            text.Append(burn.OnClock
+                                ? string.Format(c, "; burning on dish {0}'s order at {1:0} % throttle, {2:0.#} degrees: {3:0.#} m/s backward, {4:0.#} to the right after {5:N1} s, Progress {6:0.###}",
+                                    burn.DishId, burn.Throttle * 100.0, burn.Orientation, burn.Now.Backward, burn.Now.Right, burn.Now.Seconds, burn.Progress)
+                                : string.Format(c, "; a burn loaded or stopped {0:N1} s into its segment, waiting to go on", burn.MarkSeconds));
+                        }
                         break;
                     default:
                         text.Append(string.Format(c, "out of fuel for good, {0:0.0} % of the way from {1} to {2}, {3:0.0} % of the route", comet.Progress * 100.0, from, to, comet.RouteShare * 100.0));

@@ -193,9 +193,6 @@ namespace TerraformingReloaded.Comets
                         case CometModes.Launch:
                             __result = new LaunchAction(__instance);
                             break;
-                        case CometModes.Deorbit:
-                            __result = new DeorbitAction(__instance);
-                            break;
                     }
                 }
                 return false;
@@ -520,8 +517,7 @@ namespace TerraformingReloaded.Comets
             {
                 RocketMode mode = __instance.RocketMode;
                 SpaceMapNode site = __instance.CurrentNode;
-                // Deorbit fires once and has no comet waiting at a site to show a line for.
-                if (__result == null || site == null || !Gate.CometsEnabled() || mode == CometModes.Deorbit || (!CometModes.IsComet(mode) && mode != RocketMode.Deploy))
+                if (__result == null || site == null || !Gate.CometsEnabled() || (!CometModes.IsComet(mode) && mode != RocketMode.Deploy))
                 {
                     return;
                 }
@@ -551,7 +547,7 @@ namespace TerraformingReloaded.Comets
         private static AccessTools.FieldRef<LocationProgressPanel, LocationPanel> _progressLocation;
         private static readonly Dictionary<LocationActionsPanel, RocketActionButton[]> Buttons = new Dictionary<LocationActionsPanel, RocketActionButton[]>();
 
-        private static readonly string[] ButtonNames = { "Cut", "Fuel", "Burn", "Launch", "Deorbit" };
+        private static readonly string[] ButtonNames = { "Cut", "Fuel", "Burn", "Launch" };
 
         /// <summary>The panel's own Mine button, copied once for each comet action, beside it.</summary>
         private static void PanelInitializePostfix(LocationActionsPanel __instance)

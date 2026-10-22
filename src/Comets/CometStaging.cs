@@ -23,6 +23,7 @@ namespace TerraformingReloaded.Comets
     ///   terraform comet rocket [&lt;n&gt; [&lt;site&gt;|entry] [fill]]: a trip ending, by the game's own travel
     ///     step, and the game's own refuel with the premix the Fuel action takes;
     ///   terraform comet arrive &lt;id&gt; [strand]: a comet's flight flown to the end the rule gives it.
+    ///   terraform comet down &lt;id&gt; [&lt;backward&gt; [&lt;sideways&gt;]]: a parked comet brought down as a dish's burn of that much ending now would.
     /// </summary>
     internal static class CometStaging
     {
@@ -31,7 +32,9 @@ namespace TerraformingReloaded.Comets
             + "terraform comet rocket lists the rockets; terraform comet rocket <n> <site>|entry [fill] ends a rocket's trip there now, for a rocket already in space, "
             + "and fill tops up its fuel tanks with 2:1 methane and oxygen as the game's rocket refuel does. "
             + "terraform comet arrive <id> brings a comet in flight to orbit now, as if it had set off long enough ago; "
-            + "terraform comet arrive <id> strand stops one that runs out of fuel where it would.";
+            + "terraform comet arrive <id> strand stops one that runs out of fuel where it would. "
+            + "terraform comet down <id> [<backward m/s> [<sideways m/s>]] brings a parked comet down as a dish's burn of that much ending now would, "
+            + "spending the fuel the burn takes; straight down by default.";
 
         /// <summary>Most hops a staged trip is ended through; a route on a shipped map has a few.</summary>
         private const int MaxHops = 64;
@@ -470,5 +473,33 @@ namespace TerraformingReloaded.Comets
                     id, SpaceMap.Current.EntryNode?.DisplayName, whole.Seconds, whole.FuelMoles, comet.Fuel, Math.Max(0.0, comet.Fuel - whole.FuelMoles))
                 : string.Format(C, "Comet {0} has run out of fuel {1:0.#} % of the way, as if it had set off {2:N1} s ago, and stays there for good.", id, whole.Share * 100.0, whole.Seconds);
         }
+
+        // ---- down -------------------------------------------------------------------------------------------
+
+        /// <summary>
+        /// A parked comet brought down as a burn commanded from a Satellite dish would bring it, the burn ending now
+        /// (CometFireControl.Down): the Δv backward along its path and to the right, by default all its orbit's speed
+        /// backward, so it falls straight down; the fuel the rocket rule says that burn takes is spent.
+        /// </summary>
+        public static string Down(string[] args)
+        {
+            const string usage = "terraform comet down <id> [<backward m/s> [<sideways m/s>]]: the comet's number from terraform comet list; sideways is to the right of its travel, negative to the left.";
+            if (args.Length < 3 || args.Length > 5 || !int.TryParse(args[2], NumberStyles.Integer, C, out int id))
+            {
+                return usage;
+            }
+            CelestialTuning tuning = Effective.Celestial;
+            double backward = tuning.OrbitSpeed;
+            double right = 0.0;
+            if ((args.Length > 3 && !Number(args[3], out backward)) || (args.Length > 4 && !Number(args[4], out right)))
+            {
+                return usage;
+            }
+            string refused = CometFireControl.Down(id, backward, right, out string done);
+            return refused ?? done;
+        }
+
+        private static bool Number(string text, out double value) =>
+            double.TryParse(text, NumberStyles.Float, C, out value) && !double.IsNaN(value) && !double.IsInfinity(value) && Math.Abs(value) <= 1e6;
     }
 }
