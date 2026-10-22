@@ -50,8 +50,14 @@ Set-Content -Path $go -Encoding UTF8 -Value @(
     'exit $LASTEXITCODE'
 )
 $action = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$go`""
-& schtasks /Create /TN $TaskName /TR $action /SC ONCE /ST 00:00 /IT /RU $User /F | Write-Host
-if ($LASTEXITCODE -ne 0) { throw "schtasks /Create failed ($LASTEXITCODE)." }
+# /ST 00:00 is in the past, so /Create warns on stderr that the task may not run at that time (it is started
+# below with /Run). Under Windows PowerShell 5.1 with Stop that warning is a terminating NativeCommandError, so
+# /Create runs with Continue, its output shown, and only its exit code is read.
+$ErrorActionPreference = 'Continue'
+& schtasks /Create /TN $TaskName /TR $action /SC ONCE /ST 00:00 /IT /RU $User /F 2>&1 | ForEach-Object { Write-Host $_ }
+$created = $LASTEXITCODE
+$ErrorActionPreference = $saved
+if ($created -ne 0) { throw "schtasks /Create failed ($created)." }
 & schtasks /Run /TN $TaskName | Write-Host
 if ($LASTEXITCODE -ne 0) { throw "schtasks /Run failed ($LASTEXITCODE)." }
 Write-Host "Started $TaskName in $User's session; the run's folder is $out"

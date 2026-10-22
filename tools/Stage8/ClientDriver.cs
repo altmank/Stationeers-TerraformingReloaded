@@ -632,12 +632,13 @@ namespace TerraformingReloaded.Stage8
                 return;
             }
             double worst = after.Length > 0 ? after.Max(r => Math.Abs(Lag(r))) : double.NaN;
-            bool layouts = reads.All(r => r.Layout == 7 || r.Layout == -1) && reads.Any(r => r.Layout == 7);
+            int layout = ModState.SyncLayout();
+            bool layouts = reads.All(r => r.Layout == layout || r.Layout == -1) && reads.Any(r => r.Layout == layout);
             bool sync = fresh && enough && worst < 2.0 && layouts;
             Bus.Judge("client planet sync", sync, string.Format(Bus.C,
-                "{0} planet states read since the join (clock {1:R}) over {2:0.#} s, each the very state the host wrote within {3:0.###} s of this clock at its reading | the host's change at clock {4:R} {5} | {6} read in all, the host wrote {7} | layout bytes {8} | host sync window {9:0.#} s",
+                "{0} planet states read since the join (clock {1:R}) over {2:0.#} s, each the very state the host wrote within {3:0.###} s of this clock at its reading | the host's change at clock {4:R} {5} | {6} read in all, the host wrote {7} | layout bytes {8}, this build writes {9} | host sync window {10:0.#} s",
                 after.Length, _joinedClock, span, worst, addedAt, fresh ? "arrived as a new state" : "did NOT arrive", reads.Length, written.Count,
-                string.Join(",", reads.Select(r => r.Layout).Distinct()), window));
+                string.Join(",", reads.Select(r => r.Layout).Distinct()), layout, window));
             string hostCelestial = Bus.S(settings, "celestial");
             string mine = string.Join(";", Effective.Celestial.ToArray().Select(Bus.R));
             bool same = hostCelestial == mine && Bus.S(settings, "ghg") == Bus.R(Effective.GhgResponseScale) && Bus.S(settings, "density") == Bus.R(Effective.DensityResponseScale)

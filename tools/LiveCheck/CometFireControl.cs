@@ -440,11 +440,13 @@ namespace TerraformingReloaded.LiveCheck
         private void LinkOff()
         {
             double off = Aim(OffDegrees);
-            if (_frames < 4)
+            CometFireControl.Reading? r = Reading();
+            // The host gathers the dishes on the ground once a second, so a dish just built has no reading for up to that.
+            if (_frames < 4 || r == null)
             {
+                Overdue("dish " + _dish.Id + "'s first reading", 10.0);
                 return;
             }
-            CometFireControl.Reading? r = Reading();
             double expected = DishWatts * FireControl.Shipped.WattsShare(off) / Effective.Celestial.CometLinkWatts;
             double ratio = _dish.Dish.GetLogicValue(LogicType.Ratio);
             bool readable = _dish.Dish.CanLogicRead(LogicType.Ratio) && _dish.Dish.CanLogicRead(LogicType.CelestialHash) && _dish.Dish.CanLogicWrite(LogicType.Throttle)

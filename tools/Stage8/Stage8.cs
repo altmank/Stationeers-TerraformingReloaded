@@ -475,6 +475,15 @@ namespace TerraformingReloaded.Stage8
             return FireControl.Shipped.Landing(commit, landing.ThrowEast, landing.ThrowNorth, landing.FallSeconds, landing.Extent);
         }
 
+        /// <summary>
+        /// The planet sync layout this build writes: the newest of Sync's layout bytes, each a const of its own, the
+        /// last added the highest (Sync's own rule: a new layout takes a new value).
+        /// </summary>
+        public static int SyncLayout() =>
+            typeof(Sync).GetFields(BindingFlags.NonPublic | BindingFlags.Static)
+                .Where(f => f.IsLiteral && f.FieldType == typeof(byte))
+                .Max(f => (int)(byte)f.GetRawConstantValue());
+
         /// <summary>The Map motherboard's id for a dish's comet icon: below every thing's, one for each dish (CometSkyIcons).</summary>
         public static long IconId(long dishId) => -(1L << 42) - Math.Abs(dishId);
 
