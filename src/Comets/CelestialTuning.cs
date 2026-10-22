@@ -85,7 +85,7 @@ namespace TerraformingReloaded.Comets
 
         public static readonly CelestialSetting OrbitSpeed = new CelestialSetting(7,
             "OrbitSpeed", "Comet orbit speed (m/s)", "m/s", 400.0, new Range(1.0, 100000.0), "%.1f",
-            "A comet's speed in its orbit. Until a burn has brought the comet down, a push to the side of its path only makes it go faster, by this rule of speeds. 400 m/s is the speed the game gives a rocket coming down from orbit to its pad.");
+            "A comet's speed in its orbit. Until a burn has brought the comet down, a push to the side of its path only adds to this speed and brings it no nearer coming down. 400 m/s is the speed the game gives a rocket coming down from orbit to its pad.");
 
         public static readonly CelestialSetting DeorbitDeltaV = new CelestialSetting(8,
             "DeorbitDeltaV", "Speed a burn must take off to bring a comet down (m/s)", "m/s", 108.5, new Range(0.1, 100000.0), "%.1f",

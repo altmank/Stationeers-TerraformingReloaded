@@ -2,7 +2,7 @@
 <ModMetadata xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <Name>Terraforming Reloaded</Name>
   <Author>XCeled</Author>
-  <Version>0.23.1</Version>
+  <Version>0.24.0</Version>
   <Description>[h1]Terraform the planet[/h1]
 In the base game the planet's air never runs out: gas you vent outside vanishes, and gas your base pulls in comes from nowhere. With this mod the planet holds a fixed amount of air. Add or remove enough of the right gases and the outside pressure, temperature, sky and weather change, and stay changed in your save.
 
@@ -84,7 +84,12 @@ Inspired by Elmotrix's Terraforming Mod. This is a new mod written for the curre
 Developed with the use of generative AI, and tokens aren't free. Buy me a coffee:
 [url=https://ko-fi.com/xceled]ko-fi.com/xceled[/url]
   </Description>
-  <ChangeLog>v0.23.1
+  <ChangeLog>v0.24.0
+- Comets (experimental): a dish's Orientation is now a compass bearing, 0 north and 90 east. Chips written for 0.23 must be changed.
+- A burn that slows a comet enough commits it: it starts down at the point under it, the dish itself when the comet is overhead and the map's edge when it is on the horizon. What the engines give after that throws it along the bearing, 50 m for every m/s, onto the map or into the empty band past its edge, out to 8,192 m. A burn cut short lands short, on the same line.
+- The console comet lands just far enough away that nothing breaks, and where its fireball can be seen; a preview lands at range= exactly.
+- terraform comet down &lt;id&gt; [&lt;throw m/s&gt; [&lt;bearing&gt;]] commits and throws a comet that is up in the sky. The setting DiscRadiusMetres is gone; LandingExtentMetres is new.
+v0.23.1
 - The planets, moons and star in the sky stay as they are while a comet falls and its cloud stands, previews included. Before, the sky was tinted as if it were tens of kilometres deep and the bodies in it faded away, most plainly Vulcan's black hole.
 - Flying high above the ground while a comet's show ends no longer leaves the sky wrong after you come back down.
 v0.23.0

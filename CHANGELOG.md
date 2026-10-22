@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.24.0 (prototype)
+
+**Where a comet lands has changed, and so has what a dish's Orientation means. Chips written for 0.23 must be
+changed.** Orientation is now a compass bearing, degrees from north (0 north, 90 east, 180 south, 270 west, the same
+directions the comet warning names), where 0.23 read it as an angle from straight back along the comet's path. A
+chip that writes Orientation 0 now pushes north. Nothing else in a save or a config needs changing: the setting
+`DiscRadiusMetres` is gone and a world that recorded it ignores it, a burn saved part way through carries on with its
+angle read as a bearing, and a comet saved while falling lands where it was going to.
+
+- **A burn that only just brings a comet down drops it onto the ground under it.** Push the opposite way to the one
+  the comet's point on the Map motherboard is sliding. Once the burn has slowed the comet enough (108.5 m/s, the
+  dish reads Progress 1) the comet is committed: it will come down when the burn ends, whatever the burn does next.
+  It starts down at the point under it at that moment, laid on the map from the dish that commands it: the dish
+  itself when the comet is straight overhead, the edge of the map when it is on the horizon. Before, a short burn
+  landed half an orbit ahead, mostly past the edge of the ground you can walk on.
+- **Whatever the engines give after that throws it across the ground,** along the dish's bearing, 50 metres for
+  every metre a second, on the map or into the empty band past its edge, out to 8,192 m from the middle of the map,
+  where the game's own world ends. A comet thrown further comes down on that edge. Point the bearing at a target and
+  cut the burn at the right moment to land it there; lower the throttle for the last of the throw to place it more
+  precisely. A burn cut short, or a link lost, lands it short, on the same line.
+- **A burn that does not slow the comet enough** leaves it in orbit with that fuel gone, as before. Pushing to one
+  side before it is committed only makes it faster.
+- **The Map motherboard** shows where the comet will start down if the burn goes on as ordered, and once it is
+  committed, where it lands if the burn ends now.
+- **The landing area follows the map.** Each world's map size is read from the game, not set. The new setting
+  `LandingExtentMetres` (8,192 m by default, no more than that) sets how far from the middle of the map a comet may
+  land.
+- **The console comet lands nearer, where you can see it.** `terraform comet <mol> <gas>` now lands just far enough
+  away that its pressure wave breaks nothing, no rock falls near anyone and nobody stands in the fireball: 610 m for
+  a comet of 100,000 mol, where it was 2,000 m, and 2,833 m for 10,000,000 mol, where its wave used to break
+  windows. Someone standing outdoors there is thrown back but not hurt. `range=` is held
+  to where the fireball shows above the horizon from where you stand; a comet too big to be both safe and seen
+  lands at its safe distance and the reply says only its cloud will show. A preview now lands at `range=` exactly.
+- **The host's debug command** is now `terraform comet down <id> [<throw m/s> [<bearing>]]`: it commits a comet
+  that is up in the sky as a dish at the middle of the map would, and throws it that fast on that bearing. It is
+  refused while the comet is below the horizon.
+
 ## 0.23.1
 
 - **The sky stays as it is while a comet comes down.** From the moment a comet appeared until its cloud
