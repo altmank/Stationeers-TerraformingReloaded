@@ -225,8 +225,11 @@ namespace TerraformingReloaded.Comets
         /// hop, the game's `rocket instantmove` (Progress to 1) and its own travel step (Rocket.PhysicsUpdate),
         /// which at each node moves the rocket on (SetCurrentNode, no transit, Progress 0) and at the last runs
         /// the arrival (TargetReached: the rocket log's arrival, idle, the avionics' auto shut-off) and clears
-        /// the trip (Reset). Every field it sets flags itself to be sent to every player, and the save keeps
-        /// the node. Null on success, else why not.
+        /// the trip (Reset). The travel step that lands the rocket on a node between does not take the route's
+        /// next hop: it looks for one only before it lands, and with no hop it cannot be told Progress 1 (it
+        /// reads the hop's destination first). So a rocket left on a node with no hop gets one plain step of
+        /// the game's travel, which takes the next hop, before it is moved along it. Every field it sets flags
+        /// itself to be sent to every player, and the save keeps the node. Null on success, else why not.
         /// </summary>
         private static string MoveTo(Rocket rocket, int number, SpaceMapNode node, out string moved)
         {
@@ -263,10 +266,28 @@ namespace TerraformingReloaded.Comets
                 return "The game has no route for " + name + " from " + from.DisplayName + " to " + node.DisplayName + ".";
             }
             rocket.ChangeTarget(node);
-            for (int hop = 0; hop < MaxHops && rocket.TargetNode == node; hop++)
+            try
             {
-                rocket.Progress = 1f;
-                rocket.PhysicsUpdate();
+                for (int step = 0; step < 2 * MaxHops && rocket.TargetNode == node; step++)
+                {
+                    if (rocket.CurrentTransit == null)
+                    {
+                        // On a node between, with the route's next hop not taken yet: the game's own step takes it.
+                        rocket.Progress = 0f;
+                        rocket.PhysicsUpdate();
+                        if (rocket.CurrentTransit == null)
+                        {
+                            break;
+                        }
+                        continue;
+                    }
+                    rocket.Progress = 1f;
+                    rocket.PhysicsUpdate();
+                }
+            }
+            catch (Exception e)
+            {
+                Log.Error("[TR comet staging] the game's travel step threw while ending a trip: " + e);
             }
             bool there = rocket.CurrentNode == node && rocket.TargetNode == null && rocket.CurrentTransit == null && rocket.Progress == 0f;
             Log.Info(string.Format(C, "[TR comet staging] rocket {0} trip from {1} to {2} ended by the console: {3} at {4}, target {5}, mode {6}",

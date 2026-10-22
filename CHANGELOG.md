@@ -11,6 +11,8 @@
   minute or so after a large impact.
 - **`terraform comet rocket` lists a rocket that has never been given a task as idle.** It said "running
   Invalid".
+- **`terraform comet rocket <n> <site>` now takes a rocket all the way to a site more than one stop away.** It
+  stopped at the first stop on the way, still heading for the site.
 
 ## 0.22.5 (prototype)
 
