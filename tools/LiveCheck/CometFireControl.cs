@@ -43,7 +43,8 @@ namespace TerraformingReloaded.LiveCheck
         private const double OffDegrees = 15.0;
         private const double AwayDegrees = 30.0;
         private const double HighEnough = 25.0;
-        private const double StillUpIn30s = 15.0;
+        private const double StillUpLater = 15.0;
+        private const double LaterSeconds = 45.0;
         private const int Engines = 4;
         private const double SpareFuel = 30000.0;
         private const double SaveAfterSeconds = 3.0;
@@ -287,7 +288,7 @@ namespace TerraformingReloaded.LiveCheck
 
         // ---- picking a comet that is up, and pointing at it ------------------------------------------------------
 
-        /// <summary>The next unused comet well up in the sky and still up in 30 s, by the rule; 0 while none is.</summary>
+        /// <summary>The next unused comet well up in the sky and still up 45 s later, by the rule; 0 while none is.</summary>
         private int Up()
         {
             SkyFrame? frame = CometSkyBodies.Frame();
@@ -295,7 +296,7 @@ namespace TerraformingReloaded.LiveCheck
             {
                 return 0;
             }
-            double later = CometFireControl.SimulationTimeAt(Clock + 30.0, frame.Value);
+            double later = CometFireControl.SimulationTimeAt(Clock + LaterSeconds, frame.Value);
             foreach (int id in _comets)
             {
                 CometSkyBodies.Shown shown = CometSkyBodies.For(id);
@@ -305,7 +306,7 @@ namespace TerraformingReloaded.LiveCheck
                 }
                 double now = CometSkyRules.Shipped.BearingOf(FireRig.Seen(shown.Body)).Height;
                 double then = CometSkyRules.Shipped.BearingOf(CometSkyRules.Shipped.CometDirection(frame.Value, shown.Orbit, later)).Height;
-                if (now >= HighEnough && then >= StillUpIn30s)
+                if (now >= HighEnough && then >= StillUpLater)
                 {
                     return id;
                 }

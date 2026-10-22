@@ -789,9 +789,10 @@ namespace TerraformingReloaded.Comets
                 }
             }));
             dishes.Sort((a, b) => a.ReferenceId.CompareTo(b.ReferenceId));
+            // A dish's order goes when the dish does; one the game still knows by its id keeps it.
             foreach (long id in Orders.Keys)
             {
-                if (!dishes.Exists(d => d.ReferenceId == id))
+                if (!dishes.Exists(d => d.ReferenceId == id) && Referencable.Find<SatelliteDish>(id) == null)
                 {
                     Orders.TryRemove(id, out _);
                 }

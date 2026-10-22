@@ -91,6 +91,9 @@ namespace TerraformingReloaded.LiveCheck
             double v = Math.Max(0.0, Math.Min(90.0, verticalDegrees)) / 90.0;
             Dish.RotatableBehaviour.TargetHorizontal = h;
             Dish.RotatableBehaviour.TargetVertical = v;
+            // The dish sets its boresight only when an angle changes, so each is moved off and back.
+            Dish.Horizontal = (h + 0.5) % 1.0;
+            Dish.Vertical = v > 0.5 ? 0.0 : 1.0;
             Dish.Horizontal = h;
             Dish.Vertical = v;
         }
