@@ -34,6 +34,10 @@ namespace TerraformingReloaded.LiveCheck
     ///             Map motherboard's icon is the sky rule's point under the comet, around the pad nearest the
     ///             dish, from the rule's direction at the icon's clock and within metres of the one the game's sky
     ///             shows the comet in;
+    ///   sighting  the telescope turned 30 degrees off the comet reads its compass bearing as Orientation and its
+    ///             angle down from straight up as SolarAngle, the rule's sighting to 5 degrees of where the game's
+    ///             sky shows it; then turned to those, as a chip would each tick, it locks onto the comet, and both
+    ///             read NaN while it is locked;
     ///   telescope aimed by its own logic values at the rule's bearing, the telescope locks onto the comet
     ///             (its CelestialHash), within 2 degrees, and reads back the orbit the rule set.
     /// Then the world is saved, and the comet's direction at a chosen clock time, 30 s after the save, worked
@@ -41,7 +45,8 @@ namespace TerraformingReloaded.LiveCheck
     ///
     /// Phase "load": the comet's body is back, with the same elements; at the same clock time the same
     /// direction; the telescope locks again; and a storm (WeatherManager.ImmediatelyActivateWeatherEvent)
-    /// blanks the orbit readings while the lock itself stays. Phase "vanilla" is CometSkyVanilla.
+    /// blanks the orbit readings while the lock itself stays, and the sighting reads NaN with the telescope turned
+    /// off the comet. Phase "vanilla" is CometSkyVanilla.
     /// </summary>
     internal sealed class CometSkyCheck
     {
@@ -54,12 +59,16 @@ namespace TerraformingReloaded.LiveCheck
         private const double AfterSave = 30.0;
         private const double PassWindow = 20.0;
         private const string Storm = "MarsDustStorm";
+        private const double SightOffDegrees = 30.0;
+        private const double SightLowest = 10.0;
+        private const double SightStillUp = 5.0;
+        private const double SightSeconds = 60.0;
 
         private readonly ManualLogSource _log;
         private readonly Action<string[]> _command;
         private readonly bool _load;
 
-        private enum Stage { Setup, Flying, Watching, Saving, Waiting, Relock, Storm, Done }
+        private enum Stage { Setup, Flying, Watching, Saving, Waiting, Relock, Storm, StormSight, Done }
 
         private Stage _stage = Stage.Setup;
         private double _stageClock;
@@ -84,6 +93,17 @@ namespace TerraformingReloaded.LiveCheck
 
         private bool _atJudged;
         private double _stormSince = double.NaN;
+
+        // The telescope's coarse sighting: turned off the comet, read; then turned to what it reads until it locks.
+        private bool _sightJudged;
+        private bool _sightLocked;
+        private double _sightSince = double.NaN;
+        private int _sightFrames;
+        private double _sightH = double.NaN;
+        private double _sightV = double.NaN;
+        private int _sightWrites;
+        private int _sightTurns;
+        private int _lockedFrames;
 
         private CometSkyCheck(ManualLogSource log, Action<string[]> command, bool load)
         {
@@ -336,6 +356,11 @@ namespace TerraformingReloaded.LiveCheck
             {
                 return;
             }
+            if (!_sightLocked)
+            {
+                Sight();
+                return;
+            }
             if (!_lockJudged)
             {
                 Track(() =>
@@ -471,6 +496,119 @@ namespace TerraformingReloaded.LiveCheck
             }
         }
 
+        /// <summary>The telescope's Horizontal and Vertical for a direction this many degrees further down from straight up than the comet, along its bearing (up where that would pass the horizon).</summary>
+        private static TelescopeAim OffTheComet(SkyVector comet, double degrees)
+        {
+            TelescopeAim on = CometSkyRules.Shipped.AimFor(CometSkyRules.Shipped.BearingOf(comet));
+            double vertical = on.Vertical + degrees <= 90.0 ? on.Vertical + degrees : on.Vertical - degrees;
+            return new TelescopeAim(on.Horizontal, vertical, true);
+        }
+
+        private double Orientation => _telescope.GetLogicValue(LogicType.Orientation);
+
+        private double SolarAngle => _telescope.GetLogicValue(LogicType.SolarAngle);
+
+        /// <summary>
+        /// The coarse sighting, once, on a pass that stays up long enough: the telescope turned 30 degrees off the
+        /// comet reads where it is to 5 degrees, the rule's; then turned to what it reads, each frame as a chip
+        /// would each tick, it locks onto the comet, and the sighting reads NaN while it is locked.
+        /// </summary>
+        private void Sight()
+        {
+            CometSkyBodies.Shown shown = CometSkyBodies.For(_cometId);
+            SkyVector comet = Seen(shown.Body);
+            Bearing bearing = CometSkyRules.Shipped.BearingOf(comet);
+            double hash = _telescope.GetLogicValue(LogicType.CelestialHash);
+            if (!_sightJudged)
+            {
+                if (bearing.Height < SightLowest || FireRig.HeightIn(_cometId, SightSeconds) < SightStillUp)
+                {
+                    _sightFrames = 0;
+                    return;
+                }
+                TelescopeAim away = OffTheComet(comet, SightOffDegrees);
+                _telescope.SetLogicValue(LogicType.Horizontal, away.Horizontal);
+                _telescope.SetLogicValue(LogicType.Vertical, away.Vertical);
+                if (DishOff(comet) < SightOffDegrees - 10.0 || hash == shown.Body.Hash)
+                {
+                    _sightFrames = 0;
+                    return;
+                }
+                if (++_sightFrames < 4)
+                {
+                    return;
+                }
+                _sightJudged = true;
+                CometTelescope.Sighting? sighting = CometTelescope.SightingOf(_telescope.ReferenceId);
+                double o = Orientation;
+                double a = SolarAngle;
+                TelescopeAim rule = sighting == null ? new TelescopeAim(double.NaN, double.NaN, false) : CometSkyRules.Shipped.Sighting(CometSkyRules.Shipped.BearingOf(sighting.Value.Seen));
+                double drift = sighting == null ? double.NaN : SkyVector.AngleDegrees(sighting.Value.Seen, comet);
+                bool readable = _telescope.CanLogicRead(LogicType.Orientation) && _telescope.CanLogicRead(LogicType.SolarAngle);
+                bool pass = sighting != null && sighting.Value.CometId == _cometId && o == sighting.Value.Aim.Horizontal && a == sighting.Value.Aim.Vertical
+                    && rule.Horizontal == o && rule.Vertical == a && rule.Reachable && drift < 0.1 && readable && !Weather.WeatherManager.IsWeatherEventRunning;
+                Info(string.Format(CultureInfo.InvariantCulture,
+                    "sighting {0} | the telescope at Horizontal {1:0.###} Vertical {2:0.###}, {3:0.###} deg off the comet, CelestialHash {4:R} | Orientation {5:R}, SolarAngle {6:R} | the rule's sighting {7:R}, {8:R} of the direction it was read from, {9:0.######} deg from where the game's sky shows the comet now, at bearing {10:0.###} height {11:0.###} | readable {12}",
+                    pass ? "PASS" : "FAIL", _telescope.GetLogicValue(LogicType.Horizontal), _telescope.GetLogicValue(LogicType.Vertical), DishOff(comet), hash, o, a,
+                    rule.Horizontal, rule.Vertical, drift, bearing.Azimuth, bearing.Height, readable));
+                if (!pass)
+                {
+                    Fail("the telescope turned off the comet did not read its bearing and its angle from straight up to 5 degrees, by the rule");
+                    return;
+                }
+                _sightSince = Clock;
+                return;
+            }
+            if (bearing.Height < LowestTracked)
+            {
+                Fail("the comet set before the telescope turned to its sighting locked onto it");
+                return;
+            }
+            double horizontal = Orientation;
+            double vertical = SolarAngle;
+            if (!double.IsNaN(horizontal) && !double.IsNaN(vertical))
+            {
+                if (horizontal != _sightH || vertical != _sightV)
+                {
+                    _sightTurns++;
+                }
+                _sightH = horizontal;
+                _sightV = vertical;
+                _telescope.SetLogicValue(LogicType.Horizontal, horizontal);
+                _telescope.SetLogicValue(LogicType.Vertical, vertical);
+                _sightWrites++;
+            }
+            if (hash != shown.Body.Hash)
+            {
+                _lockedFrames = 0;
+                if (Clock - _sightSince > SightSeconds)
+                {
+                    Fail(string.Format(CultureInfo.InvariantCulture, "the telescope turned to its sighting did not lock onto the comet in {0} s: it is {1:0.###} deg off it, last turned to Horizontal {2:R} Vertical {3:R}",
+                        SightSeconds, DishOff(comet), _sightH, _sightV));
+                }
+                return;
+            }
+            if (++_lockedFrames < 4)
+            {
+                return;
+            }
+            _sightLocked = true;
+            double error = _telescope.GetLogicValue(LogicType.AlignmentError);
+            double targetH = _telescope.RotatableBehaviour.TargetHorizontal * 360.0;
+            double targetV = _telescope.RotatableBehaviour.TargetVertical * 90.0;
+            bool aimed = Math.Abs(FireControl.Half(targetH - _sightH)) < 1e-6 && Math.Abs(targetV - _sightV) < 1e-6;
+            bool blank = double.IsNaN(Orientation) && double.IsNaN(SolarAngle) && CometTelescope.SightingOf(_telescope.ReferenceId) == null;
+            bool locked = error <= CometSkyRules.TelescopeLockDegrees && _sightWrites > 0;
+            bool done = aimed && blank && locked;
+            Info(string.Format(CultureInfo.InvariantCulture,
+                "sighted lock {0} | locked {1:0.###} s after the first turn, on the sighting Horizontal {2:R} Vertical {3:R} ({4} turns over {5} ticks), the telescope's own target Horizontal {6:0.######} Vertical {7:0.######} | CelestialHash {8:R}, the comet's {9} | alignment error {10:0.###} deg | Orientation {11:R} SolarAngle {12:R} while locked",
+                done ? "PASS" : "FAIL", Clock - _sightSince, _sightH, _sightV, _sightTurns, _sightWrites, targetH, targetV, hash, shown.Body.Hash, error, Orientation, SolarAngle));
+            if (!done)
+            {
+                Fail("the telescope turned to its sighting did not lock onto the comet inside 5 degrees, or the sighting still read while it was locked");
+            }
+        }
+
         /// <summary>How far the dish looks from the comet, in degrees, by the telescope's own Horizontal and Vertical.</summary>
         private double DishOff(SkyVector comet)
         {
@@ -584,6 +722,9 @@ namespace TerraformingReloaded.LiveCheck
                 case Stage.Storm:
                     WatchStorm();
                     break;
+                case Stage.StormSight:
+                    WatchStormSight();
+                    break;
             }
         }
 
@@ -643,6 +784,44 @@ namespace TerraformingReloaded.LiveCheck
             if (!pass)
             {
                 Fail("a storm did not blank the telescope's orbit readings while it kept its lock");
+                return;
+            }
+            Next(Stage.StormSight);
+        }
+
+        /// <summary>In the storm, the telescope turned 30 degrees off the comet while it is up: the sighting reads NaN, as the orbit readings do.</summary>
+        private void WatchStormSight()
+        {
+            CometSkyBodies.Shown shown = CometSkyBodies.For(_cometId);
+            SkyVector comet = Seen(shown.Body);
+            Bearing bearing = CometSkyRules.Shipped.BearingOf(comet);
+            if (bearing.Height < SightLowest)
+            {
+                _sightFrames = 0;
+                Overdue("the comet up again in the storm");
+                return;
+            }
+            TelescopeAim away = OffTheComet(comet, SightOffDegrees);
+            _telescope.SetLogicValue(LogicType.Horizontal, away.Horizontal);
+            _telescope.SetLogicValue(LogicType.Vertical, away.Vertical);
+            double hash = _telescope.GetLogicValue(LogicType.CelestialHash);
+            if (DishOff(comet) < SightOffDegrees - 10.0 || hash == shown.Body.Hash)
+            {
+                _sightFrames = 0;
+                Overdue("the telescope turned off the comet in the storm");
+                return;
+            }
+            if (++_sightFrames < 4)
+            {
+                return;
+            }
+            bool storm = Weather.WeatherManager.IsWeatherEventRunning;
+            bool pass = storm && double.IsNaN(Orientation) && double.IsNaN(SolarAngle) && CometTelescope.SightingOf(_telescope.ReferenceId) == null;
+            Info(string.Format(CultureInfo.InvariantCulture, "storm sighting {0} | {1} | the telescope {2:0.###} deg off the comet, at bearing {3:0.###} height {4:0.###} | Orientation {5:R} SolarAngle {6:R}",
+                pass ? "PASS" : "FAIL", storm ? "the storm running" : "NO STORM", DishOff(comet), bearing.Azimuth, bearing.Height, Orientation, SolarAngle));
+            if (!pass)
+            {
+                Fail("the telescope sighted the comet in a storm, when the game blanks its orbit readings");
                 return;
             }
             Info("done");

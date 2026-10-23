@@ -148,10 +148,13 @@
                dish pointed at the comet by its own angles holding the link, and the Map motherboard's icon
                the sky rule's point under the comet around the pad nearest the dish; and the telescope, aimed
                by its own logic values at the rule's bearing, locked onto the comet within 2 degrees and
-               reading back the rule's orbit. Then it saves and prints the comet's direction at a clock time
+               reading back the rule's orbit. Before that, turned 30 degrees off the comet, the telescope
+               must read its bearing and its angle from straight up to 5 degrees (Orientation, SolarAngle),
+               and, turned to those each frame as a chip would, lock onto it, both NaN once locked. Then it saves and prints the comet's direction at a clock time
                30 s later. The second loads it: the comet back in the sky with the same elements, the same
                direction at the same clock time (compared here), the telescope locked again, and a storm
-               blanking its orbit readings while it keeps the lock. The third loads the same save with the
+               blanking its orbit readings while it keeps the lock, and the sighting NaN with the telescope
+               turned off the comet in the storm. The third loads the same save with the
                mod removed: it must load, the telescope there and no comet in the sky.
     -CometLand  Comets brought down from Entry (docs/COMET-ROCKETS.md, stage 6, and "Landing on and off the
                map"), each by terraform comet down once it is up in the sky, which stands for a dish at the
@@ -171,12 +174,15 @@
                third loads the same save with the mod removed: it must load, the rocket there and idle, no
                comet in the sky.
     -CometFireControl  Comets brought down from the ground by a Satellite dish (docs/COMET-ROCKETS.md, "Ground
-               fire control" and "Landing on and off the map"). A launch pad and a Large Satellite Dish at
-               7,500 W, held on and powered and pointed by its own angles; every burn pushes on the compass
-               bearing straight back along the comet's track until it is committed. Three instances of one
-               world. The first parks seven comets from a real site and, each time one suits the case: pointed
-               15 degrees off, no link and the dish's own Ratio; pointed at it, the link, its readouts and the
-               Map motherboard's point under it laid on the map from the dish; unpowered, no link; Throttle 100
+               fire control" and "Landing on and off the map"). A launch pad and a Small Satellite Dish at its
+               full 200 W against the default CometLinkWatts of 180 W, held on and powered and pointed by its
+               own angles; every burn pushes on the compass bearing straight back along the comet's track
+               until it is committed, and all through it the dish's TargetX and TargetZ must be the Map
+               motherboard's icon for its link. Three instances of one world. The first parks seven comets
+               from a real site and, each time one suits the case: pointed 15 degrees off, no link, the dish's
+               own Ratio and TargetX NaN; 4.5 degrees off the link, 5.5 off none; pointed at it, the link, its
+               readouts and the Map motherboard's point under it laid on the map from the dish, read out as
+               TargetX and TargetZ; unpowered, no link; Throttle 100
                while off it, no burn and no fuel spent; A, committed and thrown on for 3 s, landing where the
                rule puts the commitment point and 50 m for every m/s thrown along the bearing, the icon in its
                last frame the rule's for a burn ending then; B, the dish turned away 1.5 s into a throw planned
@@ -1411,14 +1417,14 @@ try {
         $judged | Write-Host
 
         $problems = @($judged -match ' FAIL ')
-        foreach ($want in '^body PASS', '^frame PASS', '^link PASS', '^telescope PASS', '^at PASS') {
+        foreach ($want in '^body PASS', '^frame PASS', '^link PASS', '^sighting PASS', '^sighted lock PASS', '^telescope PASS', '^at PASS') {
             if (@($first -match $want).Count -ne 1) { $problems += "the first instance did not print one '$($want.TrimStart('^'))' line" }
         }
-        foreach ($want in '^readded PASS', '^at PASS', '^relock PASS', '^storm PASS', '^done') {
+        foreach ($want in '^readded PASS', '^at PASS', '^relock PASS', '^storm PASS', '^storm sighting PASS', '^done') {
             if (@($second -match $want).Count -ne 1) { $problems += "the second instance did not print one '$($want.TrimStart('^'))' line" }
         }
         if ($problems.Count -gt 0) { throw "LiveCheck FAILED: $($problems -join ' / ')" }
-        Write-Host 'LiveCheck OK: a comet parked at Entry went into the game''s sky as a body circling the planet with the rule''s orbit, where the rule puts it; the rule''s frame put the Sun where the game''s sky does; a Satellite dish pointed at the comet held the link, and the Map motherboard''s icon was the sky rule''s point under it; a Ground Telescope aimed by its own logic values at the rule''s bearing locked onto the comet and read back the rule''s orbit; after a save and a load it was back with the same elements and in the same place at the same clock time, the telescope locked again, and a storm blanked the orbit readings while the lock stayed; and the unmodded game loaded the same save.'
+        Write-Host 'LiveCheck OK: a comet parked at Entry went into the game''s sky as a body circling the planet with the rule''s orbit, where the rule puts it; the rule''s frame put the Sun where the game''s sky does; a Satellite dish pointed at the comet held the link, and the Map motherboard''s icon was the sky rule''s point under it; a Ground Telescope turned off the comet read its bearing and its angle from straight up to 5 degrees, and turned to those locked onto it; aimed by its own logic values at the rule''s bearing it locked onto the comet and read back the rule''s orbit; after a save and a load it was back with the same elements and in the same place at the same clock time, the telescope locked again, and a storm blanked the orbit readings and the sighting while the lock stayed; and the unmodded game loaded the same save.'
         return
     }
 
@@ -1598,7 +1604,7 @@ try {
         $judged | Write-Host
 
         $problems = @($judged -match ' FAIL ')
-        foreach ($want in '^link off PASS', '^link on PASS', '^link unpowered PASS', '^link repowered PASS', '^no link no burn PASS', '^burn A PASS', '^impact A PASS', '^burn B PASS', '^impact B PASS', '^short C PASS', '^burn H PASS', '^impact H PASS', '^burn O PASS', '^impact O PASS', '^burn E PASS', '^impact E PASS', '^band E PASS', '^saving ') {
+        foreach ($want in '^link off PASS', '^link edge PASS', '^link on PASS', '^link unpowered PASS', '^link repowered PASS', '^no link no burn PASS', '^burn A PASS', '^impact A PASS', '^burn B PASS', '^impact B PASS', '^short C PASS', '^burn H PASS', '^impact H PASS', '^burn O PASS', '^impact O PASS', '^burn E PASS', '^impact E PASS', '^band E PASS', '^saving ') {
             if (@($first -match $want).Count -ne 1) { $problems += "the first instance did not print one '$($want.TrimStart('^'))' line" }
         }
         foreach ($want in '^burn D PASS', '^impact D PASS', '^done') {
@@ -1606,7 +1612,7 @@ try {
         }
         if (@($second -match '^loaded burn PASS').Count -ne 1 -and @($second -match '^loaded burn ended at once').Count -ne 1) { $problems += "the second instance did not print one 'loaded burn PASS' line" }
         if ($problems.Count -gt 0) { throw "LiveCheck FAILED: $($problems -join ' / ')" }
-        Write-Host 'LiveCheck OK: a Satellite dish held the link with a parked comet only when pointed at it and powered, reading out the dish''s own rule and drawing the point under it from the dish; Throttle on a dish off the comet ran no engines and spent no fuel; a burn pushing back along the comet''s track committed it at the point under it, laid on the map from the dish, and threw it along its bearing 50 m for every m/s after that, the Map motherboard''s icon in its last frame the rule''s for a burn ending then; a throw cut short by the dish turning away landed on the same line, short; a burn too short to commit a comet left it parked with the rule''s fuel; a comet committed as it set started down near the map''s edge, one committed at the highest pass near the dish; a throw past the map''s edge landed in the band and broke nothing; a save during a committed throw loaded with the burn as saved and the dish''s order kept, and the burn went on to land where the rule puts it; and the unmodded game loaded that save.'
+        Write-Host 'LiveCheck OK: a Small Satellite dish at 200 W held the link with a parked comet only when pointed within 5 degrees of it and powered, reading out the dish''s own rule and drawing the point under it from the dish, read out as TargetX and TargetZ, which followed the Map motherboard''s icon through every burn; Throttle on a dish off the comet ran no engines and spent no fuel; a burn pushing back along the comet''s track committed it at the point under it, laid on the map from the dish, and threw it along its bearing 50 m for every m/s after that, the Map motherboard''s icon in its last frame the rule''s for a burn ending then; a throw cut short by the dish turning away landed on the same line, short; a burn too short to commit a comet left it parked with the rule''s fuel; a comet committed as it set started down near the map''s edge, one committed at the highest pass near the dish; a throw past the map''s edge landed in the band and broke nothing; a save during a committed throw loaded with the burn as saved and the dish''s order kept, and the burn went on to land where the rule puts it; and the unmodded game loaded that save.'
         return
     }
 

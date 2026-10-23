@@ -14,10 +14,10 @@ using UnityEngine;
 namespace TerraformingReloaded.LiveCheck
 {
     /// <summary>
-    /// A Large Satellite Dish for the comet runs (docs/COMET-ROCKETS.md, "Ground fire control"), spawned from the
-    /// game's prefab, held on and powered by the driver in place of a cable and a battery, and pointed by setting
-    /// its own angles as a load sets them: it turns 0.36 degrees a second, too slowly to follow a comet, and a run
-    /// judges the link the dish's own boresight gives, not how a player turns it.
+    /// A Satellite Dish for the comet runs (docs/COMET-ROCKETS.md, "Ground fire control"), the Large one or the
+    /// Small one, spawned from the game's prefab, held on and powered by the driver in place of a cable and a
+    /// battery, and pointed by setting its own angles as a load sets them: a run judges the link the dish's own
+    /// boresight gives, not how a player turns it.
     ///
     /// Its angles are calibrated against the dish itself: where its own DishForward points at Horizontal 0 and 90
     /// with Vertical on the horizon, and straight up at Vertical 0, so the prefab's own way round is what is used.
@@ -25,6 +25,8 @@ namespace TerraformingReloaded.LiveCheck
     internal sealed class LiveDish
     {
         public const string Prefab = "StructureLargeSatelliteDish";
+
+        public const string SmallPrefab = "StructureSmallSatelliteDish";
 
         public readonly SatelliteDish Dish;
         private double _bearingAtZero = double.NaN;
@@ -36,10 +38,10 @@ namespace TerraformingReloaded.LiveCheck
             Dish = dish;
         }
 
-        public static LiveDish Spawn(Vector3 at, out string why)
+        public static LiveDish Spawn(Vector3 at, out string why, string prefab = Prefab)
         {
-            SatelliteDish dish = FireRig.Spawn<SatelliteDish>(Prefab, at);
-            why = dish == null ? "the Large Satellite Dish did not spawn" : null;
+            SatelliteDish dish = FireRig.Spawn<SatelliteDish>(prefab, at);
+            why = dish == null ? prefab + " did not spawn" : null;
             return dish == null ? null : new LiveDish(dish);
         }
 
@@ -96,6 +98,9 @@ namespace TerraformingReloaded.LiveCheck
             Dish.Vertical = v > 0.5 ? 0.0 : 1.0;
             Dish.Horizontal = h;
             Dish.Vertical = v;
+            // The Small dish takes its DishForward before it turns (SmallSatelliteDish's angle setters), so its
+            // boresight trails by one change: a last change too small to matter leaves it on these angles.
+            Dish.Horizontal = h > 0.5 ? h - 1e-9 : h + 1e-9;
         }
 
         /// <summary>Where Horizontal 0 points along the horizon and which way Horizontal turns it, from the dish's own boresight. Null when it holds, else why not.</summary>
