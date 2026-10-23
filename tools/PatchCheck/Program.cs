@@ -1880,7 +1880,7 @@ internal static class Program
     {
         int failures = 0;
         string rules = TerraformingReloaded.Comets.CometSkyRules.Check(TerraformingReloaded.Comets.CometSkyRules.Shipped);
-        failures += Judge(rules == null, "comet sky rules: " + (rules ?? "Unity's rotations, the day's angle, the scene rotation and the planet's axis in it, a body seen from the planet, a round orbit's place and its pole the tilt from the axis, bearings, and the telescope's angles"));
+        failures += Judge(rules == null, "comet sky rules: " + (rules ?? "Unity's rotations, the day's angle, the scene rotation and the planet's axis in it, a body seen from the planet, a round orbit's place and its pole the tilt from the axis, bearings, the telescope's angles, and its coarse sighting of the comet nearest its boresight"));
         var wrongRules = new (string What, TerraformingReloaded.Comets.CometSkyRules Rules)[]
         {
             ("a scene rotation turned in the wrong order", new SkyTurnedFirst()),
@@ -1895,6 +1895,13 @@ internal static class Program
             ("a height measured along north", new SkyHeightFromNorth()),
             ("a telescope tipped up by the height, not down from straight up", new SkyVerticalAsHeight()),
             ("an anomaly that runs at the comet's period over the planet's", new SkyAnomalyInverted()),
+            ("a telescope's sighting cut down to the 5 degrees below, not to the nearest", new SightingTruncated()),
+            ("a telescope's sighting to the nearest 10 degrees", new SightingTenDegrees()),
+            ("a telescope's sighting giving the height, not the angle down from straight up", new SightingHeightAsVertical()),
+            ("a telescope's sighting reading north as 360", new SightingNorthAt360()),
+            ("a telescope's sighting of a comet below the horizon", new SightingBelowHorizon()),
+            ("the first comet above the horizon sighted, not the one nearest the boresight", new NearestFirstUp()),
+            ("a comet below the horizon sighted when it is nearest the boresight", new NearestBelowHorizon()),
         };
         foreach (var wrong in wrongRules)
         {
@@ -1906,6 +1913,7 @@ internal static class Program
             ("comet sky body", _ => TerraformingReloaded.Comets.CometSkyBodies.Apply()),
             ("comet sky safe point", h => TerraformingReloaded.Comets.CometSkyBodies.ApplySafePoint(h, CecilCallNames)),
             ("comet fire control's dish patches", TerraformingReloaded.Comets.CometFireControl.ApplyDishPatches),
+            ("comet telescope sighting", TerraformingReloaded.Comets.CometTelescope.Apply),
             ("comet map motherboard icons", TerraformingReloaded.Comets.CometSkyIcons.Apply),
         };
         foreach (var part in parts)
@@ -2374,6 +2382,70 @@ internal static class Program
     {
         public override double Anomaly(TerraformingReloaded.Comets.SkyOrbit orbit, double planetPeriodDays, double simulationTime) =>
             orbit.EpochDegrees + orbit.PeriodDays / planetPeriodDays * simulationTime;
+    }
+
+    private sealed class SightingTruncated : TerraformingReloaded.Comets.CometSkyRules
+    {
+        public override TerraformingReloaded.Comets.TelescopeAim Sighting(TerraformingReloaded.Comets.Bearing bearing) =>
+            new TerraformingReloaded.Comets.TelescopeAim(Math.Floor(bearing.Azimuth / 5.0) * 5.0 % 360.0, Math.Max(0.0, Math.Min(90.0, Math.Floor((90.0 - bearing.Height) / 5.0) * 5.0)), bearing.Height > 0.0);
+    }
+
+    private sealed class SightingTenDegrees : TerraformingReloaded.Comets.CometSkyRules
+    {
+        public override TerraformingReloaded.Comets.TelescopeAim Sighting(TerraformingReloaded.Comets.Bearing bearing) =>
+            new TerraformingReloaded.Comets.TelescopeAim(Math.Round(bearing.Azimuth / 10.0) * 10.0 % 360.0, Math.Max(0.0, Math.Min(90.0, Math.Round((90.0 - bearing.Height) / 10.0) * 10.0)), bearing.Height > 0.0);
+    }
+
+    private sealed class SightingHeightAsVertical : TerraformingReloaded.Comets.CometSkyRules
+    {
+        public override TerraformingReloaded.Comets.TelescopeAim Sighting(TerraformingReloaded.Comets.Bearing bearing)
+        {
+            TerraformingReloaded.Comets.TelescopeAim right = base.Sighting(bearing);
+            return new TerraformingReloaded.Comets.TelescopeAim(right.Horizontal, 90.0 - right.Vertical, right.Reachable);
+        }
+    }
+
+    private sealed class SightingNorthAt360 : TerraformingReloaded.Comets.CometSkyRules
+    {
+        public override TerraformingReloaded.Comets.TelescopeAim Sighting(TerraformingReloaded.Comets.Bearing bearing)
+        {
+            TerraformingReloaded.Comets.TelescopeAim right = base.Sighting(bearing);
+            return new TerraformingReloaded.Comets.TelescopeAim(right.Horizontal == 0.0 && bearing.Azimuth > 180.0 ? 360.0 : right.Horizontal, right.Vertical, right.Reachable);
+        }
+    }
+
+    private sealed class SightingBelowHorizon : TerraformingReloaded.Comets.CometSkyRules
+    {
+        public override TerraformingReloaded.Comets.TelescopeAim Sighting(TerraformingReloaded.Comets.Bearing bearing)
+        {
+            TerraformingReloaded.Comets.TelescopeAim right = base.Sighting(bearing);
+            return new TerraformingReloaded.Comets.TelescopeAim(right.Horizontal, right.Vertical, true);
+        }
+    }
+
+    private sealed class NearestFirstUp : TerraformingReloaded.Comets.CometSkyRules
+    {
+        public override int Nearest(TerraformingReloaded.Comets.SkyVector boresight, TerraformingReloaded.Comets.SkyVector[] directions) =>
+            Array.FindIndex(directions, d => BearingOf(d).Height > 0.0);
+    }
+
+    private sealed class NearestBelowHorizon : TerraformingReloaded.Comets.CometSkyRules
+    {
+        public override int Nearest(TerraformingReloaded.Comets.SkyVector boresight, TerraformingReloaded.Comets.SkyVector[] directions)
+        {
+            int best = -1;
+            double bestAngle = double.PositiveInfinity;
+            for (int i = 0; i < directions.Length; i++)
+            {
+                double angle = TerraformingReloaded.Comets.SkyVector.AngleDegrees(boresight, directions[i]);
+                if (angle < bestAngle)
+                {
+                    best = i;
+                    bestAngle = angle;
+                }
+            }
+            return best;
+        }
     }
 
     private static int Judge(bool passed, string what)

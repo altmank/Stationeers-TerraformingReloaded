@@ -20,9 +20,6 @@ namespace TerraformingReloaded.Comets
 
         // ---- game facts the defaults are derived from ------------------------------------------------------
 
-        /// <summary>The game's hardest contacts, its Large and Exotics traders, ask 6,000 to 8,000 W (tradeables.xml MinimumWattsToContact): the low end.</summary>
-        public const double HardestContactWatts = 6000.0;
-
         /// <summary>The map's distance from Entry to a ground pad (rocketlocations.xml OrbitDistance, 200 on every map).</summary>
         public const double OrbitDistance = 200.0;
 
@@ -49,6 +46,14 @@ namespace TerraformingReloaded.Comets
         public const double ShippedMapHalfMetres = 2048.0;
 
         // ---- the link ------------------------------------------------------------------------------------------
+
+        /// <summary>
+        /// The watts a comet's link needs by default: what a Small dish at its full 200 W puts on a comet as far off
+        /// its boresight as the Ground Telescope still holds one (<see cref="CometSkyRules.TelescopeLockDegrees"/>),
+        /// by the game's own multiplier: 200 x 0.9 = 180 W. The Small dish then has to point as well as the
+        /// telescope sees; a bigger dish holds the link further off for the more power it draws while it commands.
+        /// </summary>
+        public static double LinkWattsDerived() => SmallDishWatts * Shipped.WattsShare(CometSkyRules.TelescopeLockDegrees);
 
         /// <summary>
         /// The share of a dish's Setting that reaches something this many degrees off its boresight: the game's
@@ -431,9 +436,11 @@ namespace TerraformingReloaded.Comets
             double T = tuning.EntryWindowSeconds;
 
             // ---- the defaults' derivation.
-            if (tuning.CometLinkWatts != HardestContactWatts)
+            double linkWatts = LinkWattsDerived();
+            if (Math.Abs(tuning.CometLinkWatts - linkWatts) > 1e-9 || Math.Abs(linkWatts - 180.0) > 1e-9)
             {
-                return "the watts a comet's link needs are not the game's hardest contacts', 6,000 W";
+                return string.Format(c, "the watts a comet's link needs are {0} W; a Small dish at full power holding it as far off as the Ground Telescope's lock reaches gives {1:R}",
+                    tuning.CometLinkWatts, linkWatts);
             }
             if (V != 2.0 * OrbitDistance)
             {
@@ -458,12 +465,15 @@ namespace TerraformingReloaded.Comets
                 }
             }
             double need = tuning.CometLinkWatts;
-            bool medium = rules.Linked(true, 30.0, 7.1, DishFovDegrees, MediumDishWatts, need) && !rules.Linked(true, 30.0, 7.3, DishFovDegrees, MediumDishWatts, need);
-            bool large = rules.Linked(true, 30.0, 22.0, DishFovDegrees, LargeDishWatts, need) && !rules.Linked(true, 30.0, 22.2, DishFovDegrees, LargeDishWatts, need);
-            bool small = !rules.Linked(true, 30.0, 0.0, DishFovDegrees, SmallDishWatts, need);
-            if (!medium || !large || !small)
+            // At full power a Small dish holds it within 5 degrees, a Medium one within 74.25 and a Large one within
+            // 154; a Small dish under 180 W never does.
+            bool small = rules.Linked(true, 30.0, 4.99, DishFovDegrees, SmallDishWatts, need) && !rules.Linked(true, 30.0, 5.01, DishFovDegrees, SmallDishWatts, need)
+                && !rules.Linked(true, 30.0, 0.0, DishFovDegrees, need - 1.0, need);
+            bool medium = rules.Linked(true, 30.0, 74.2, DishFovDegrees, MediumDishWatts, need) && !rules.Linked(true, 30.0, 74.3, DishFovDegrees, MediumDishWatts, need);
+            bool large = rules.Linked(true, 30.0, 153.9, DishFovDegrees, LargeDishWatts, need) && !rules.Linked(true, 30.0, 154.1, DishFovDegrees, LargeDishWatts, need);
+            if (!small || !medium || !large)
             {
-                return "a Medium dish at full power does not hold the link within 7.2 degrees and no further, a Large one within 22.1, or a Small one holds it at all";
+                return "a Small dish at full power does not hold the link within 5 degrees and no further, a Medium one within 74.25, a Large one within 154, or a Small one under 180 W holds it at all";
             }
             if (rules.Linked(true, -0.5, 0.0, DishFovDegrees, LargeDishWatts, need) || rules.Linked(false, 30.0, 0.0, DishFovDegrees, LargeDishWatts, need)
                 || rules.Linked(true, 30.0, 10.0, 20.0, LargeDishWatts, need) || !rules.Linked(true, 0.1, 0.0, DishFovDegrees, LargeDishWatts, need))

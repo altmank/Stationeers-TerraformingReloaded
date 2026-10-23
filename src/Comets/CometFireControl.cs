@@ -320,6 +320,7 @@ namespace TerraformingReloaded.Comets
                 Log.Warn("[TR comet fire] The game's dish multiplier could not be called outside a dish to hold it to the rule's; the rule's is used, as read from the code.");
             }
             ApplyDishPatches(harmony);
+            CometTelescope.Apply(harmony);
             _installed = true;
         }
 
@@ -392,7 +393,7 @@ namespace TerraformingReloaded.Comets
         /// <summary>The logic values fire control reads out on a dish.</summary>
         public static bool IsReadout(LogicType type) =>
             IsOrder(type) || type == LogicType.CelestialHash || type == LogicType.Ratio || type == LogicType.Progress || type == LogicType.Fuel
-            || type == LogicType.Mass || type == LogicType.Thrust;
+            || type == LogicType.Mass || type == LogicType.Thrust || type == LogicType.TargetX || type == LogicType.TargetZ;
 
         /// <summary>The logic values a chip writes a comet's order with.</summary>
         public static bool IsOrder(LogicType type) => type == LogicType.Throttle || type == LogicType.Orientation;
@@ -496,9 +497,26 @@ namespace TerraformingReloaded.Comets
                     return reading.Mass;
                 case LogicType.Thrust:
                     return reading.Thrust;
+                case LogicType.TargetX:
+                case LogicType.TargetZ:
+                    View? view = ViewOf(dishId);
+                    return view == null ? double.NaN : type == LogicType.TargetX ? view.Value.X : view.Value.Z;
                 default:
                     return double.NaN;
             }
+        }
+
+        /// <summary>The Map motherboard's icon for a dish's link, as this machine draws it now; null with none.</summary>
+        public static View? ViewOf(long dishId)
+        {
+            foreach (View view in _views)
+            {
+                if (view.DishId == dishId)
+                {
+                    return view;
+                }
+            }
+            return null;
         }
 
         /// <summary>The dish commanding a burn draws its whole Setting from its cable network, as it does interrogating a trader.</summary>
@@ -525,6 +543,7 @@ namespace TerraformingReloaded.Comets
             System.Threading.Interlocked.Exchange(ref _drawing, 0L);
             _dishes = new List<SatelliteDish>();
             _slowAt = double.NegativeInfinity;
+            CometTelescope.Clear();
         }
 
         /// <summary>The orders to save: every dish with one that is not Throttle 0, Orientation 0.</summary>
@@ -582,6 +601,7 @@ namespace TerraformingReloaded.Comets
                     _views = new View[0];
                     _readings = new Dictionary<long, Reading>();
                 }
+                CometTelescope.Clear();
                 System.Threading.Interlocked.Exchange(ref _drawing, 0L);
                 return;
             }
@@ -635,6 +655,7 @@ namespace TerraformingReloaded.Comets
                 SkyVector seen = new SkyVector(v.x, v.y, v.z);
                 parked.Add(new Parked(comet, shown, seen, CometSkyRules.Shipped.BearingOf(seen).Height));
             }
+            CometTelescope.Judge(parked.ConvertAll(p => new CometTelescope.Up(p.Comet.Id, p.Shown.Body.Hash, p.Seen)), now);
             FireControl rules = FireControl.Shipped;
             Dictionary<long, Reading> readings = new Dictionary<long, Reading>();
             List<FireLink> links = new List<FireLink>();

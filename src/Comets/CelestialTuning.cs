@@ -80,8 +80,8 @@ namespace TerraformingReloaded.Comets
             "Seconds a comet takes from orbit to the ground once its burn has brought it down. Every player is warned as it starts to fall. Every metre a second the engines give once the comet is coming down carries it this many metres further across the ground. 50 is how long a rocket takes to fall to Mars from the game's usual re-entry height.");
 
         public static readonly CelestialSetting CometLinkWatts = new CelestialSetting(6,
-            "CometLinkWatts", "Watts a comet's engines need from a dish (W)", "W", 6000.0, new Range(1.0, 100000.0), "%.0f",
-            "A comet in orbit runs its engines only while a Satellite Dish holds a link with it: the watts the dish puts on the comet, its setting times how well it is pointed, must be at least this. 6,000 W is what the game's hardest traders ask, so a Medium dish at full power must point within about 7 degrees of the comet, a Large one within about 22, and a Small one cannot reach it.");
+            "CometLinkWatts", "Watts a comet's engines need from a dish (W)", "W", 180.0, new Range(1.0, 100000.0), "%.0f",
+            "A comet in orbit runs its engines only while a Satellite Dish holds a link with it: the watts the dish puts on the comet, its setting times how well it is pointed, must be at least this. At 180 W a Small dish at its full 200 W must point within 5 degrees of the comet, as close as a Ground Telescope must to see it. A Medium dish at full power holds the link from about 74 degrees off and a Large one from almost anywhere in the sky, but a dish draws its whole setting while it runs a comet's engines.");
 
         public static readonly CelestialSetting OrbitSpeed = new CelestialSetting(7,
             "OrbitSpeed", "Comet orbit speed (m/s)", "m/s", 400.0, new Range(1.0, 100000.0), "%.1f",

@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.25.0 (prototype)
+
+**The watts a dish needs to command a comet are now 180 W, down from 6,000 W, so the Small Satellite Dish can do
+it. Your config and any world you have already started keep 6,000 W until you change them.** For new worlds, set
+`CometLinkWatts` to 180 in the `Celestial terraforming` section of the config. For a world you have already
+started, type `terraform set CometLinkWatts 180` while playing it. Nothing else in a save, a config or a chip needs
+changing.
+
+- **The Small Satellite Dish commands a comet.** At its full 200 W it holds the link while it points within 5
+  degrees of the comet, as close as a Ground Telescope has to point to see it, and it turns fast enough to follow a
+  comet across a low pass, which the Medium dish does not. A bigger dish holds the link from further off, about 74
+  degrees for a Medium dish at its full 7,500 W and from almost anywhere in the sky for a Large one, but it draws
+  its whole setting from its cable network for as long as it runs the comet's engines: a 150 second burn takes
+  30 kJ through a Small dish and 1.1 MJ through a Medium one at full power, enough to drain a small base's
+  batteries at night.
+- **The Ground Telescope points you at a comet.** While a comet waiting in orbit is above the horizon and the
+  telescope is not on it, the telescope reads the comet's compass bearing as `Orientation` and its angle down from
+  straight up as `SolarAngle`, each to the nearest 5 degrees. On a telescope built facing north, set its Horizontal
+  and Vertical to those two and it finds the comet. With several comets up it reads the one nearest where it is
+  pointing. Both read NaN once the telescope is on that comet, during a storm (when its orbit readings go blank too),
+  and when no comet is up.
+- **The dish reads out where the comet comes down,** as `TargetX` and `TargetZ`, the point the Map motherboard
+  shows for its link: the point under the comet while the dish holds the link and nothing burns; during a burn,
+  where the comet starts down if the burn goes on as ordered; once the comet is committed, where it lands if the
+  burn ends now. Both read NaN when the dish holds no link. A chip can cut the burn when the landing reaches its
+  target, without working the landing out itself.
+- **Pointing a dish where the telescope looks:** a Satellite Dish built facing north points its beam south at
+  Horizontal 0, the opposite way to a telescope built the same way, so set the dish's Horizontal to the comet's
+  bearing plus 180. The Small dish's Vertical is the angle down from straight up, as the telescope's is; the Medium
+  dish's matches it only at 0, 45 and 90 degrees.
+
 ## 0.24.0 (prototype)
 
 **Where a comet lands has changed, and so has what a dish's Orientation means. Chips written for 0.23 must be
