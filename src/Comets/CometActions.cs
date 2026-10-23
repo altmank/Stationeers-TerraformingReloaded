@@ -157,6 +157,21 @@ namespace TerraformingReloaded.Comets
             }
         }
 
+        /// <summary>
+        /// A comet action's Evaluate, which the game asks on every server tick: on a refusal it closes the action and
+        /// idles the rocket. When the refusal is that comets are off for this world, the rocket is first stood down
+        /// as comets off stands every one down (CometMap.StandDownRocket), so it keeps its action and takes it up
+        /// again when comets are on, whichever of the server tick and the frame's stand-down comes first.
+        /// </summary>
+        internal static bool Evaluated(Rocket rocket, CometRefusal why, out RocketActionResult result)
+        {
+            if (why == CometRefusal.Off && rocket != null && !NetworkManager.IsClient && !Patching.Gate.CometsEnabled())
+            {
+                CometMap.StandDownRocket(rocket);
+            }
+            return result = why == CometRefusal.None ? RocketActionResult.Success : Failure(why);
+        }
+
         private static CometRefusal CutRefusal(SpaceMapNode node, MapComet comet)
         {
             if (!CometMap.SiteStock(node, out CometKind kind, out _, out double[] perUnit, out double units))
@@ -285,8 +300,7 @@ namespace TerraformingReloaded.Comets
 
         public override bool Evaluate(Rocket rocket, out RocketActionResult result)
         {
-            CometRefusal why = CometActions.Refusal(SpaceMapNode, CometModes.Cut);
-            return result = why == CometRefusal.None ? RocketActionResult.Success : CometActions.Failure(why);
+            return CometActions.Evaluated(rocket, CometActions.Refusal(SpaceMapNode, CometModes.Cut), out result);
         }
     }
 
@@ -305,8 +319,7 @@ namespace TerraformingReloaded.Comets
 
         public override bool Evaluate(Rocket rocket, out RocketActionResult result)
         {
-            CometRefusal why = CometActions.Refusal(SpaceMapNode, CometModes.Burn);
-            return result = why == CometRefusal.None ? RocketActionResult.Success : CometActions.Failure(why);
+            return CometActions.Evaluated(rocket, CometActions.Refusal(SpaceMapNode, CometModes.Burn), out result);
         }
 
         /// <summary>The game's mining loop without its mined-out check: Burn works the comet, not the site.</summary>
@@ -344,8 +357,7 @@ namespace TerraformingReloaded.Comets
 
         public override bool Evaluate(Rocket rocket, out RocketActionResult result)
         {
-            CometRefusal why = CometActions.Refusal(SpaceMapNode, CometModes.Fuel);
-            return result = why == CometRefusal.None ? RocketActionResult.Success : CometActions.Failure(why);
+            return CometActions.Evaluated(rocket, CometActions.Refusal(SpaceMapNode, CometModes.Fuel), out result);
         }
 
         public override void Start(Rocket rocket)
@@ -376,8 +388,7 @@ namespace TerraformingReloaded.Comets
             {
                 return result = RocketActionResult.Success;
             }
-            CometRefusal why = CometActions.Refusal(SpaceMapNode, CometModes.Launch);
-            return result = why == CometRefusal.None ? RocketActionResult.Success : CometActions.Failure(why);
+            return CometActions.Evaluated(rocket, CometActions.Refusal(SpaceMapNode, CometModes.Launch), out result);
         }
 
         public override void Start(Rocket rocket)

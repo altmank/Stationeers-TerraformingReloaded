@@ -12,12 +12,12 @@ namespace TerraformingReloaded.Comets
 {
     /// <summary>
     /// The Ground Telescope's coarse sighting of a parked comet (docs/COMET-ROCKETS.md, "Tracking"): while a parked
-    /// comet is above the horizon and the telescope, on, powered, built and open, is not locked onto it, it reads the
-    /// comet's compass bearing as Orientation and its angle down from straight up as SolarAngle, each to the nearest
-    /// 5 degrees (<see cref="CometSkyRules.Sighting"/>), so one turn of a telescope built facing north to them brings
-    /// it inside its lock. With several comets up it reads the one nearest its boresight; locked onto that one, in a
-    /// storm (when the game blanks its orbit readings), or with none up, both are NaN. Two logic values the game
-    /// leaves unused on a Ground Telescope.
+    /// comet is above the horizon and the telescope is on, powered, built and open, it reads the comet's compass
+    /// bearing as Orientation and its angle down from straight up as SolarAngle, each to the nearest 5 degrees
+    /// (<see cref="CometSkyRules.Sighting"/>), so a telescope built facing north and turned to them is inside its
+    /// lock, and one turned to them every tick keeps it while the comet crosses the sky. With several comets up it
+    /// reads the one nearest its boresight; in a storm (when the game blanks its orbit readings) or with none up,
+    /// both are NaN. Two logic values the game leaves unused on a Ground Telescope.
     ///
     /// The host judges every telescope on the main thread, once a frame, from the directions the game's sky shows
     /// the comets in; logic reads what it published.
@@ -49,13 +49,11 @@ namespace TerraformingReloaded.Comets
         public readonly struct Up
         {
             public readonly int CometId;
-            public readonly int Hash;
             public readonly SkyVector Seen;
 
-            public Up(int cometId, int hash, SkyVector seen)
+            public Up(int cometId, SkyVector seen)
             {
                 CometId = cometId;
-                Hash = hash;
                 Seen = seen;
             }
         }
@@ -139,7 +137,7 @@ namespace TerraformingReloaded.Comets
                 }
                 UnityEngine.Vector3 f = telescope.DishForward;
                 int nearest = CometSkyRules.Shipped.Nearest(new SkyVector(f.x, f.y, f.z), seen);
-                if (nearest < 0 || telescope.CurrentCelestial?.Hash == comets[nearest].Hash)
+                if (nearest < 0)
                 {
                     continue;
                 }

@@ -170,6 +170,9 @@ namespace TerraformingReloaded.Comets
         /// </summary>
         public const double TelescopeLockDegrees = 5.0;
 
+        /// <summary>Seconds between logic ticks, when a chip reads and writes (GameManager.GameTickSpeedMs, 500).</summary>
+        public const double LogicTickSeconds = 0.5;
+
         /// <summary>The step a telescope's coarse sighting of a comet is rounded to, degrees.</summary>
         public const double SightingStepDegrees = 5.0;
 
@@ -177,7 +180,8 @@ namespace TerraformingReloaded.Comets
         /// The Ground Telescope's coarse sighting of a comet in this direction: its compass bearing and its angle
         /// down from straight up, each to the nearest <see cref="SightingStepDegrees"/>, the bearing 0 to 355 and the
         /// angle 0 to 90. For a telescope built facing north they are the Horizontal and Vertical that point it
-        /// within 2.5 x sqrt 2 = 3.5 degrees of the comet, inside its lock. Reachable only above the horizon.
+        /// within 2.5 x sqrt 2 = 3.5 degrees of the comet, inside its lock, so copying them every tick keeps the
+        /// lock as the comet moves. Reachable only above the horizon.
         /// </summary>
         public virtual TelescopeAim Sighting(Bearing bearing)
         {
@@ -416,6 +420,13 @@ namespace TerraformingReloaded.Comets
             {
                 return string.Format(c, "a telescope set to a comet's sighting looks up to {0:0.###} degrees off it, outside {1:0.###} or its {2} degree lock",
                     worst, SightingStepDegrees / 2.0 * Math.Sqrt(2.0), TelescopeLockDegrees);
+            }
+            // A chip that copies the sighting every logic tick keeps the lock: the comet moves at most one tick's worth of
+            // its orbit (0.5 s, GameManager.GameTickSpeedMs) past the sighting the telescope was last set to.
+            double tickTravel = 360.0 / CelestialTuning.Defaults.OrbitSeconds * LogicTickSeconds;
+            if (!(worst + tickTravel < TelescopeLockDegrees))
+            {
+                return string.Format(c, "a telescope copying the sighting every tick can be {0:0.###} degrees off the comet, outside its {1} degree lock", worst + tickTravel, TelescopeLockDegrees);
             }
 
             // ---- which comet: the one above the horizon nearest the boresight, the first of two as near.

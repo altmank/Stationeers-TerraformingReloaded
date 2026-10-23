@@ -655,7 +655,7 @@ namespace TerraformingReloaded.Comets
                 SkyVector seen = new SkyVector(v.x, v.y, v.z);
                 parked.Add(new Parked(comet, shown, seen, CometSkyRules.Shipped.BearingOf(seen).Height));
             }
-            CometTelescope.Judge(parked.ConvertAll(p => new CometTelescope.Up(p.Comet.Id, p.Shown.Body.Hash, p.Seen)), now);
+            CometTelescope.Judge(parked.ConvertAll(p => new CometTelescope.Up(p.Comet.Id, p.Seen)), now);
             FireControl rules = FireControl.Shipped;
             Dictionary<long, Reading> readings = new Dictionary<long, Reading>();
             List<FireLink> links = new List<FireLink>();

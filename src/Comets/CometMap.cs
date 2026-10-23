@@ -929,31 +929,35 @@ namespace TerraformingReloaded.Comets
             {
                 Log.Info("[TR comet] the comet event in force was called off: comets are off for this world");
             }
-            List<CometRocketRecord> pending = null;
             foreach (Rocket rocket in Rocket.AllRockets)
             {
-                if (rocket == null || !CometModes.IsComet(rocket.RocketMode))
-                {
-                    continue;
-                }
-                string action = CometModes.Name(rocket.RocketMode);
-                if (action != null && !_pendingModes.Exists(r => r.Id == rocket.ReferenceId))
-                {
-                    pending = pending ?? new List<CometRocketRecord>(_pendingModes);
-                    pending.Add(new CometRocketRecord { Id = rocket.ReferenceId, Action = action, StoppedByTheSwitch = true });
-                }
-                rocket.RocketMode = RocketMode.None;
-                Log.Info("[TR comet actions] rocket " + rocket.ReferenceId + " stopped " + action + ": comets are off for this world; it goes back to it when they are on");
-            }
-            if (pending != null)
-            {
-                _pendingModes = pending;
-                _pendingFrames = 0;
+                StandDownRocket(rocket);
             }
             if (stopped)
             {
                 CometNet.BroadcastMap();
             }
+        }
+
+        /// <summary>
+        /// Host, main thread, comets off: a rocket running a comet action goes idle, the game's own idle, with its
+        /// action kept, saved with the world, and taken up again when comets are on (RestoreRocketModes). From the
+        /// frame's stand-down, and from a comet action's own Evaluate when the server tick reaches it first.
+        /// </summary>
+        internal static void StandDownRocket(Rocket rocket)
+        {
+            if (rocket == null || !CometModes.IsComet(rocket.RocketMode))
+            {
+                return;
+            }
+            string action = CometModes.Name(rocket.RocketMode);
+            if (action != null && !_pendingModes.Exists(r => r.Id == rocket.ReferenceId))
+            {
+                _pendingModes = new List<CometRocketRecord>(_pendingModes) { new CometRocketRecord { Id = rocket.ReferenceId, Action = action, StoppedByTheSwitch = true } };
+                _pendingFrames = 0;
+            }
+            rocket.RocketMode = RocketMode.None;
+            Log.Info("[TR comet actions] rocket " + rocket.ReferenceId + " stopped " + action + ": comets are off for this world; it goes back to it when they are on");
         }
 
         // ---- every frame -----------------------------------------------------------------------------
