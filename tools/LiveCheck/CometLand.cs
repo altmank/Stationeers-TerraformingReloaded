@@ -403,7 +403,7 @@ namespace TerraformingReloaded.LiveCheck
             bool pass = gone && burn && committed && off <= 0.05 && fall && where;
             Info(string.Format(C,
                 "burn {0} {1} | comet {2} | committed {3:R} m/s back, right {4:R}, thrown {5:R} m/s on a bearing of {6:R} (asked {7:R} on {8:R}) | the rocket rule's {9:R} m/s in all for {10:R} mol of the {11:R} it had | {12:R} left | committed at ({13:R}, {14:R}) {15:0.###} deg up, the rule's ({16:R}, {17:R}), on the map {18} | lands ({19:R}, {20:R}, {21:R}) at clock {22:R} after {23:R} s, {24:0.###} m from where it committed | the rule's ({25:R}, {26:R}) {27:E2} m off | map {28:R} m, landing area {29:R} m | on the map {30} | off the space map {31} | event {32} | {33}",
-                Case, pass ? "PASS" : "FAIL", _cometId, l.Backward, l.Right, thrown, thrownBearing, _throw, _bearing, rule, l.Spent, _fuelAtEntry, l.FuelLeft, l.CommitX, l.CommitZ, height,
+                Case, pass ? "PASS" : "FAIL", _cometId, l.Backward, l.Right, thrown, FireRig.BearingText(thrownBearing), _throw, _bearing, rule, l.Spent, _fuelAtEntry, l.FuelLeft, l.CommitX, l.CommitZ, height,
                 commit.X, commit.Z, FireRig.OnTheMap(l.CommitX, l.CommitZ), l.ImpactX, l.ImpactY, l.ImpactZ, l.ImpactClock, l.FallSeconds, fromCommit, lands.X, lands.Z, off, l.MapHalf, l.Extent,
                 FireRig.OnTheMap(l.ImpactX, l.ImpactZ), gone, event_ ? eventClock.ToString("R", C) : "none", _answer));
             if (!pass)

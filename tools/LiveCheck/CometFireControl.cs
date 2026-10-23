@@ -143,6 +143,7 @@ namespace TerraformingReloaded.LiveCheck
             _stage = stage;
             _stageClock = Clock;
             _frames = 0;
+            _around = double.NaN;
         }
 
         private bool Overdue(string what, double seconds = StageSeconds)
@@ -456,9 +457,64 @@ namespace TerraformingReloaded.LiveCheck
             _dish.Dish.SetLogicValue(LogicType.Orientation, orientation);
         }
 
+        /// <summary>
+        /// The dish pointed at the comet, or <paramref name="off"/> degrees off it, the way round it that keeps every
+        /// other parked comet furthest from the boresight (chosen once a stage), so the comet under test stays the one
+        /// nearest the boresight and no other is linked by mistake. Returns the angle the dish's own boresight makes
+        /// with the comet.
+        /// </summary>
         private double Aim(double off)
         {
-            return _dish.Point(FireRig.SeenNow(_cometId), off);
+            SkyVector comet = FireRig.SeenNow(_cometId);
+            if (off == 0.0)
+            {
+                return _dish.Point(comet);
+            }
+            if (double.IsNaN(_around))
+            {
+                _around = ClearestAround(comet, off, out _clearance);
+            }
+            _dish.Point(OffBy(comet, off, _around));
+            return _dish.Off(comet);
+        }
+
+        private double _around = double.NaN;
+        private double _clearance = double.NaN;
+
+        /// <summary>A direction <paramref name="off"/> degrees from <paramref name="comet"/>, <paramref name="around"/> degrees round it from the horizontal.</summary>
+        private static SkyVector OffBy(SkyVector comet, double off, double around)
+        {
+            SkyVector c = comet.Normalized;
+            SkyVector side = c.Cross(SkyVector.Up);
+            side = side.Length > 1e-6 ? side.Normalized : c.Cross(SkyVector.Right).Normalized;
+            SkyVector lift = side.Cross(c).Normalized;
+            double o = off * Math.PI / 180.0;
+            double a = around * Math.PI / 180.0;
+            return c * Math.Cos(o) + (side * Math.Cos(a) + lift * Math.Sin(a)) * Math.Sin(o);
+        }
+
+        /// <summary>The way round the comet, every 15 degrees, that keeps the boresight above the horizon and furthest from every other parked comet up.</summary>
+        private double ClearestAround(SkyVector comet, double off, out double clearance)
+        {
+            List<SkyVector> others = _comets.Where(id => id != _cometId && CometSkyBodies.For(id) != null).Select(FireRig.SeenNow)
+                .Where(v => CometSkyRules.Shipped.BearingOf(v).Height > 0.0).ToList();
+            double best = 0.0;
+            clearance = double.NegativeInfinity;
+            for (double around = 0.0; around < 360.0; around += 15.0)
+            {
+                SkyVector b = OffBy(comet, off, around);
+                if (CometSkyRules.Shipped.BearingOf(b).Height < 2.0)
+                {
+                    continue;
+                }
+                double nearest = others.Count == 0 ? 180.0 : others.Min(v => SkyVector.AngleDegrees(b, v));
+                if (nearest > clearance)
+                {
+                    clearance = nearest;
+                    best = around;
+                }
+            }
+            return best;
         }
 
         private CometFireControl.Reading? Reading() => CometFireControl.ReadingOf(_dish.Id);
@@ -482,10 +538,10 @@ namespace TerraformingReloaded.LiveCheck
             readable = readable && _dish.Dish.CanLogicRead(LogicType.TargetX) && _dish.Dish.CanLogicRead(LogicType.TargetZ);
             bool noTarget = double.IsNaN(_dish.Dish.GetLogicValue(LogicType.TargetX)) && double.IsNaN(_dish.Dish.GetLogicValue(LogicType.TargetZ));
             bool pass = r != null && !r.Value.Linked && r.Value.NearestId == _cometId && Math.Abs(r.Value.AngleDegrees - off) < 0.2 && Math.Abs(ratio - expected) < 0.01
-                && expected < 1.0 && double.IsNaN(_dish.Dish.GetLogicValue(LogicType.CelestialHash)) && readable && noTarget;
-            Info(string.Format(C, "link off {0} | comet {1} | the dish {2:0.###} deg off it (judged {3:0.###}) | Ratio {4:R}, the dish's rule {5:R} | CelestialHash {6} | TargetX {9:R} TargetZ {10:R} | linked {7} | logic readable and writable {8}",
+                && expected < 1.0 && double.IsNaN(_dish.Dish.GetLogicValue(LogicType.CelestialHash)) && readable && noTarget && _clearance > off;
+            Info(string.Format(C, "link off {0} | comet {1} | the dish {2:0.###} deg off it (judged {3:0.###}) | Ratio {4:R}, the dish's rule {5:R} | CelestialHash {6} | TargetX {9:R} TargetZ {10:R} | linked {7} | logic readable and writable {8} | the nearest comet to the boresight {11}, the nearest other {12:0.###} deg off it",
                 pass ? "PASS" : "FAIL", _cometId, off, r?.AngleDegrees, ratio, expected, _dish.Dish.GetLogicValue(LogicType.CelestialHash), r?.Linked, readable,
-                _dish.Dish.GetLogicValue(LogicType.TargetX), _dish.Dish.GetLogicValue(LogicType.TargetZ)));
+                _dish.Dish.GetLogicValue(LogicType.TargetX), _dish.Dish.GetLogicValue(LogicType.TargetZ), r?.NearestId, _clearance));
             if (!pass)
             {
                 Fail("a dish 15 degrees off a comet holds the link, or reads out what the dish's own rule does not give");
@@ -859,7 +915,7 @@ namespace TerraformingReloaded.LiveCheck
             Info(string.Format(C,
                 "burn {0} {1} | comet {2} | ended at clock {3:R}: {4} | committed at clock {5:R} at ({6:R}, {7:R}) {8:0.###} deg up, the rule's ({9:R}, {10:R}), from dish {11} at ({12:R}, {13:R}), {14:R} m/s back and {15:R} right, the rule's {16:R} and {17:R} | thrown {18:R} m/s on a bearing of {19:R} (pushed on {20:R}), the rocket rule's {21:R} after the commitment, {22:R} in all for {23:R} mol from {24:R} | lands ({25:R}, {26:R}, {27:R}), the rule's ({28:R}, {29:R}) {30:E2} m off | {31} | at clock {32:R} after {33:R} s | the icon in the burn's last frame ({34:R}, {35:R}) at clock {36:R}: the rule's then {37:E2} m off, {38:0.###} m from the landing (a frame's throw {39:0.###})",
                 Case, pass ? "PASS" : "FAIL", _cometId, ended.EndClock, ended.Why, l.CommitClock, l.CommitX, l.CommitZ, height, commit.X, commit.Z, l.DishId, l.DishX, l.DishZ,
-                l.Backward, l.Right, backward, right, thrown, thrownBearing, _case == 5 ? _outward : _bearing, ruleThrow, ruleAll, l.Spent, _fuelAtStart, l.ImpactX, l.ImpactY, l.ImpactZ,
+                l.Backward, l.Right, backward, right, thrown, FireRig.BearingText(thrownBearing), _case == 5 ? _outward : _bearing, ruleThrow, ruleAll, l.Spent, _fuelAtStart, l.ImpactX, l.ImpactY, l.ImpactZ,
                 lands.X, lands.Z, off, what, l.ImpactClock, l.FallSeconds, _lastIcon?.X, _lastIcon?.Z, _lastIconClock, iconRule, iconGap, slide) + " | " + ReadLine());
             if (!pass)
             {

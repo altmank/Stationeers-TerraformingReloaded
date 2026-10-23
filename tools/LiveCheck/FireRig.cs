@@ -289,6 +289,9 @@ namespace TerraformingReloaded.LiveCheck
             return frame == null ? double.NaN : CometFireControl.Orientation(CometFireControl.TrackAt(cometId, dishX, dishZ, frame.Value, Clock) + 180.0);
         }
 
+        /// <summary>A bearing for a log line: "none" for a throw of nothing, which has no direction.</summary>
+        public static string BearingText(double bearing) => double.IsNaN(bearing) ? "none" : bearing.ToString("R", C);
+
         /// <summary>A comet's height in the sky by the rule, this many real seconds from now.</summary>
         public static double HeightIn(int cometId, double seconds)
         {

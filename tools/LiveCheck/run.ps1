@@ -150,7 +150,8 @@
                by its own logic values at the rule's bearing, locked onto the comet within 2 degrees and
                reading back the rule's orbit. Before that, turned 30 degrees off the comet, the telescope
                must read its bearing and its angle from straight up to 5 degrees (Orientation, SolarAngle),
-               and, turned to those each frame as a chip would, lock onto it, both NaN once locked. Then it saves and prints the comet's direction at a clock time
+               and, turned to those each frame as a chip would, lock onto it and keep the lock for 20 s
+               while the comet moves, the sighting reading on while locked. Then it saves and prints the comet's direction at a clock time
                30 s later. The second loads it: the comet back in the sky with the same elements, the same
                direction at the same clock time (compared here), the telescope locked again, and a storm
                blanking its orbit readings while it keeps the lock, and the sighting NaN with the telescope
@@ -1417,14 +1418,14 @@ try {
         $judged | Write-Host
 
         $problems = @($judged -match ' FAIL ')
-        foreach ($want in '^body PASS', '^frame PASS', '^link PASS', '^sighting PASS', '^sighted lock PASS', '^telescope PASS', '^at PASS') {
+        foreach ($want in '^body PASS', '^frame PASS', '^link PASS', '^sighting PASS', '^sighted lock PASS', '^sighted follow PASS', '^telescope PASS', '^at PASS') {
             if (@($first -match $want).Count -ne 1) { $problems += "the first instance did not print one '$($want.TrimStart('^'))' line" }
         }
         foreach ($want in '^readded PASS', '^at PASS', '^relock PASS', '^storm PASS', '^storm sighting PASS', '^done') {
             if (@($second -match $want).Count -ne 1) { $problems += "the second instance did not print one '$($want.TrimStart('^'))' line" }
         }
         if ($problems.Count -gt 0) { throw "LiveCheck FAILED: $($problems -join ' / ')" }
-        Write-Host 'LiveCheck OK: a comet parked at Entry went into the game''s sky as a body circling the planet with the rule''s orbit, where the rule puts it; the rule''s frame put the Sun where the game''s sky does; a Satellite dish pointed at the comet held the link, and the Map motherboard''s icon was the sky rule''s point under it; a Ground Telescope turned off the comet read its bearing and its angle from straight up to 5 degrees, and turned to those locked onto it; aimed by its own logic values at the rule''s bearing it locked onto the comet and read back the rule''s orbit; after a save and a load it was back with the same elements and in the same place at the same clock time, the telescope locked again, and a storm blanked the orbit readings and the sighting while the lock stayed; and the unmodded game loaded the same save.'
+        Write-Host 'LiveCheck OK: a comet parked at Entry went into the game''s sky as a body circling the planet with the rule''s orbit, where the rule puts it; the rule''s frame put the Sun where the game''s sky does; a Satellite dish pointed at the comet held the link, and the Map motherboard''s icon was the sky rule''s point under it; a Ground Telescope turned off the comet read its bearing and its angle from straight up to 5 degrees, and turned to those every frame locked onto it and followed it; aimed by its own logic values at the rule''s bearing it locked onto the comet and read back the rule''s orbit; after a save and a load it was back with the same elements and in the same place at the same clock time, the telescope locked again, and a storm blanked the orbit readings and the sighting while the lock stayed; and the unmodded game loaded the same save.'
         return
     }
 
@@ -1472,7 +1473,7 @@ try {
         $warnFirst = @(@($made -match '\[TR comet land\] warning \| ') | ForEach-Object { $_ -replace '.*\[TR comet land\] warning \| ', '' })
         $warnSecond = @(@($loaded -match '\[TR comet land\] warning \| ') | ForEach-Object { $_ -replace '.*\[TR comet land\] warning \| ', '' })
         foreach ($burn in @($first -match '^burn [A-D] PASS ')) {
-            if ($burn -notmatch '^burn ([A-D]) PASS \| comet (\d+) \| .* \| lands \((\S+), (\S+), (\S+)\) at clock (\S+) after (\S+) s \|') { $judged += "warning ? FAIL | a burn line this run cannot read: $burn"; continue }
+            if ($burn -notmatch '^burn ([A-D]) PASS \| comet (\d+) \| .* \| lands \((\S+), (\S+), (\S+)\) at clock (\S+) after (\S+) s[,|]') { $judged += "warning ? FAIL | a burn line this run cannot read: $burn"; continue }
             $which = $Matches[1]; $comet = $Matches[2]; $x = $Matches[3]; $y = $Matches[4]; $z = $Matches[5]; $clock = $Matches[6]; $fall = [double]::Parse($Matches[7], [Globalization.CultureInfo]::InvariantCulture)
             $mine = @($warnFirst -match "^comet $comet \| lands in (\S+) s, at clock $([regex]::Escape($clock)) \| at \($([regex]::Escape($x)), $([regex]::Escape($y)), $([regex]::Escape($z))\) \|")
             $ok = $false

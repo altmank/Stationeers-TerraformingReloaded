@@ -36,8 +36,8 @@ namespace TerraformingReloaded.LiveCheck
     ///             shows the comet in;
     ///   sighting  the telescope turned 30 degrees off the comet reads its compass bearing as Orientation and its
     ///             angle down from straight up as SolarAngle, the rule's sighting to 5 degrees of where the game's
-    ///             sky shows it; then turned to those, as a chip would each tick, it locks onto the comet, and both
-    ///             read NaN while it is locked;
+    ///             sky shows it; then turned to those, as a chip would each tick, it locks onto the comet and, still
+    ///             turned to them every frame, keeps the lock for 20 s while the comet moves;
     ///   telescope aimed by its own logic values at the rule's bearing, the telescope locks onto the comet
     ///             (its CelestialHash), within 2 degrees, and reads back the orbit the rule set.
     /// Then the world is saved, and the comet's direction at a chosen clock time, 30 s after the save, worked
@@ -63,6 +63,7 @@ namespace TerraformingReloaded.LiveCheck
         private const double SightLowest = 10.0;
         private const double SightStillUp = 5.0;
         private const double SightSeconds = 60.0;
+        private const double FollowSeconds = 20.0;
 
         private readonly ManualLogSource _log;
         private readonly Action<string[]> _command;
@@ -521,7 +522,7 @@ namespace TerraformingReloaded.LiveCheck
             double hash = _telescope.GetLogicValue(LogicType.CelestialHash);
             if (!_sightJudged)
             {
-                if (bearing.Height < SightLowest || FireRig.HeightIn(_cometId, SightSeconds) < SightStillUp)
+                if (bearing.Height < SightLowest || FireRig.HeightIn(_cometId, SightSeconds + FollowSeconds) < SightStillUp)
                 {
                     _sightFrames = 0;
                     return;
@@ -561,7 +562,7 @@ namespace TerraformingReloaded.LiveCheck
             }
             if (bearing.Height < LowestTracked)
             {
-                Fail("the comet set before the telescope turned to its sighting locked onto it");
+                Fail("the comet set before the telescope turned to its sighting locked onto it and followed it");
                 return;
             }
             double horizontal = Orientation;
@@ -578,6 +579,11 @@ namespace TerraformingReloaded.LiveCheck
                 _telescope.SetLogicValue(LogicType.Vertical, vertical);
                 _sightWrites++;
             }
+            if (!double.IsNaN(_followSince))
+            {
+                Follow(comet, bearing, hash, shown.Body.Hash);
+                return;
+            }
             if (hash != shown.Body.Hash)
             {
                 _lockedFrames = 0;
@@ -592,20 +598,66 @@ namespace TerraformingReloaded.LiveCheck
             {
                 return;
             }
-            _sightLocked = true;
             double error = _telescope.GetLogicValue(LogicType.AlignmentError);
             double targetH = _telescope.RotatableBehaviour.TargetHorizontal * 360.0;
             double targetV = _telescope.RotatableBehaviour.TargetVertical * 90.0;
             bool aimed = Math.Abs(FireControl.Half(targetH - _sightH)) < 1e-6 && Math.Abs(targetV - _sightV) < 1e-6;
-            bool blank = double.IsNaN(Orientation) && double.IsNaN(SolarAngle) && CometTelescope.SightingOf(_telescope.ReferenceId) == null;
+            CometTelescope.Sighting? still = CometTelescope.SightingOf(_telescope.ReferenceId);
+            TelescopeAim stillRule = still == null ? new TelescopeAim(double.NaN, double.NaN, false) : CometSkyRules.Shipped.Sighting(CometSkyRules.Shipped.BearingOf(still.Value.Seen));
+            bool reading = still != null && still.Value.CometId == _cometId && Orientation == stillRule.Horizontal && SolarAngle == stillRule.Vertical;
             bool locked = error <= CometSkyRules.TelescopeLockDegrees && _sightWrites > 0;
-            bool done = aimed && blank && locked;
+            bool done = aimed && reading && locked;
             Info(string.Format(CultureInfo.InvariantCulture,
-                "sighted lock {0} | locked {1:0.###} s after the first turn, on the sighting Horizontal {2:R} Vertical {3:R} ({4} turns over {5} ticks), the telescope's own target Horizontal {6:0.######} Vertical {7:0.######} | CelestialHash {8:R}, the comet's {9} | alignment error {10:0.###} deg | Orientation {11:R} SolarAngle {12:R} while locked",
-                done ? "PASS" : "FAIL", Clock - _sightSince, _sightH, _sightV, _sightTurns, _sightWrites, targetH, targetV, hash, shown.Body.Hash, error, Orientation, SolarAngle));
+                "sighted lock {0} | locked {1:0.###} s after the first turn, on the sighting Horizontal {2:R} Vertical {3:R} ({4} turns over {5} ticks), the telescope's own target Horizontal {6:0.######} Vertical {7:0.######} | CelestialHash {8:R}, the comet's {9} | alignment error {10:0.###} deg | Orientation {11:R} SolarAngle {12:R} while locked, the rule's {13:R} {14:R}",
+                done ? "PASS" : "FAIL", Clock - _sightSince, _sightH, _sightV, _sightTurns, _sightWrites, targetH, targetV, hash, shown.Body.Hash, error, Orientation, SolarAngle,
+                stillRule.Horizontal, stillRule.Vertical));
             if (!done)
             {
-                Fail("the telescope turned to its sighting did not lock onto the comet inside 5 degrees, or the sighting still read while it was locked");
+                Fail("the telescope turned to its sighting did not lock onto the comet inside 5 degrees, or the sighting stopped reading the rule's while it was locked");
+                return;
+            }
+            _followSince = Clock;
+            _followTurns = _sightTurns;
+        }
+
+        private double _followSince = double.NaN;
+        private int _followFrames;
+        private int _followLost;
+        private int _followTurns;
+        private double _followWorst;
+
+        /// <summary>
+        /// Locked, the sighting copied on every frame as a chip copies it every tick: for <see cref="FollowSeconds"/> the
+        /// telescope stays locked onto the comet while it crosses the sky, at every frame the comet is out of the last
+        /// 10 degrees round straight up (where a 5 degree step of bearing is a long turn of the telescope's Horizontal).
+        /// </summary>
+        private void Follow(SkyVector comet, Bearing bearing, double hash, int cometHash)
+        {
+            if (bearing.Height < 80.0)
+            {
+                _followFrames++;
+                double error = _telescope.GetLogicValue(LogicType.AlignmentError);
+                if (hash != cometHash)
+                {
+                    _followLost++;
+                }
+                else
+                {
+                    _followWorst = Math.Max(_followWorst, error);
+                }
+            }
+            if (Clock - _followSince < FollowSeconds)
+            {
+                return;
+            }
+            _sightLocked = true;
+            bool pass = _followFrames > 0 && _followLost == 0 && _sightTurns > _followTurns;
+            Info(string.Format(CultureInfo.InvariantCulture,
+                "sighted follow {0} | {1:0.#} s copying the sighting every frame: locked in {2} of {3} frames below 80 deg, the worst alignment error {4:0.###} deg, the sighting changed {5} times | the comet now at bearing {6:0.###} height {7:0.###}",
+                pass ? "PASS" : "FAIL", Clock - _followSince, _followFrames - _followLost, _followFrames, _followWorst, _sightTurns - _followTurns, bearing.Azimuth, bearing.Height));
+            if (!pass)
+            {
+                Fail("a telescope turned to its sighting every frame lost its lock on the comet, or the sighting never moved");
             }
         }
 
