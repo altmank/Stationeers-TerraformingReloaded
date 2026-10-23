@@ -286,9 +286,9 @@ Calculated, not measured.
 - **Ground Telescope.** Locks onto the comet within 5° and reads it within 2°. Built facing north, its
   Horizontal is the comet's compass bearing and its Vertical the comet's angle down from straight up (90 less
   its height), so they give the point directly. During any storm the orbit readings go blank, which a chip
-  that burns on its own has to allow for. From 0.25.0, while a comet is up and the telescope is not locked onto
-  it, it reads the comet's bearing as Orientation and its angle down from straight up as SolarAngle, each to the
-  nearest 5°, so one turn finds it (*Coarse sighting and the landing readouts*).
+  that burns on its own has to allow for. From 0.25.0, while a comet is up, it reads the comet's bearing as Orientation and its angle down from straight up as SolarAngle, each to the
+  nearest 5°, so one turn finds it and copying them every tick follows it (*Coarse sighting and the landing
+  readouts*).
 
 ### As built (stage 5, 0.20.0)
 
@@ -1060,14 +1060,13 @@ point as well as the telescope sees, and a bigger dish holds the link further of
 commands: a cost, not a cap (the table in *The link*, above). A Small dish set from the telescope's sighting, below,
 is within 3.5 degrees of the comet, so it holds the link.
 
-A world started before 0.25.0 keeps the 6,000 W its file recorded, and a config written before 0.25.0 keeps it for
-new worlds: neither file can tell a value a player chose from the old default (decisions, below). The CHANGELOG
-tells players how to set 180.
+0.23.0 to 0.25.0 reach players together (nothing after 0.22.5 was on the Workshop before 0.25.0), so no player has
+the 6,000 W recorded; only a test build's config or world file can hold it (decisions, below).
 
 ### The Ground Telescope's coarse sighting
 
-While a parked comet is above the horizon and the telescope, built, on, powered and open, is not locked onto it, the
-telescope reads:
+While a parked comet is above the horizon and the telescope is built, on, powered and open, the telescope reads,
+locked onto the comet or not:
 
 | Logic value | What |
 |---|---|
@@ -1076,13 +1075,14 @@ telescope reads:
 
 For a telescope built facing north they are the Horizontal and Vertical that point it within 2.5 x sqrt 2 = 3.5
 degrees of the comet, inside its 5 degree lock, wherever the comet is (`CometSkyRules.Sighting`, swept over the sky
-by `CometSkyRules.Check`). Turned to them, it locks; a chip that writes them every tick follows the comet as it
-turns.
+by `CometSkyRules.Check`). Turned to them, it locks. A chip that copies them into Horizontal and Vertical every logic
+tick keeps the lock and follows the comet: the comet moves 0.48 degrees in a tick (0.97 degrees a second), so the
+telescope is never more than 3.5 + 0.5 = 4.0 degrees off it (`CometSkyRules.Check` holds that sum under 5). The fine
+work, the 2 degree alignment the orbit readings need, stays the chip's.
 
 - **With several comets up** it reads the one nearest its boresight, the first by id of two as near
   (`CometSkyRules.Nearest`), as a dish takes the parked comet nearest its boresight.
-- **NaN** once the telescope is locked onto that comet (its CelestialHash is the comet's, and the lock's own
-  readings take over); during any storm, when the game blanks the telescope's orbit readings
+- **NaN** during any storm, when the game blanks the telescope's orbit readings
   (`GroundTelescope.IsAligned`) and its tooltip says weather is obscuring it; with the telescope off, unpowered,
   unbuilt or closed; and with no parked comet up.
 - **Read on the host**, where logic runs, from the direction the game's sky shows each comet in, judged once a frame
@@ -1142,10 +1142,10 @@ Nothing is wrong in the code. `OrbitInclinationDegrees` is the lever, a world se
 | Decision | Goal served | Alternative, and why it lost |
 |---|---|---|
 | `CometLinkWatts` 180 W: the Small dish at full power within the telescope's 5 degree lock | a dish a small base can power, that can follow a comet, still has to be pointed; bigger dishes trade power for a looser link (LU: pace by cost, not caps). 0.23.0 turned down 200 W because pointing would then matter only to the Small dish; in play that is the one dish that can follow a comet, and the looser link of the others is paid for in power | 6,000 W (0.23.0): only the Medium and Large dishes, too slow for a low pass (measured on Venus). A link that weakens with distance: the game's own link has no distance in it, and a parked comet's distance never changes |
-| Worlds and configs that recorded 6,000 W keep it; the CHANGELOG says how to set 180 | no silent change to a value a player may have set; a world's file wins (`SIDECAR.md`) | Rewriting a recorded 6,000 to 180 at load: neither file can tell a chosen 6,000 from the old default |
+| No migration of a recorded 6,000 W, and nothing in the CHANGELOG about it | 0.23.0 to 0.25.0 reach players together (nothing after 0.22.5 was on the Workshop before 0.25.0), so no player has 6,000 W recorded. Maintainer note: a config or world file from a 0.23 or 0.24 test build keeps 6,000 W until it is set (`terraform set CometLinkWatts 180`) | Rewriting a recorded 6,000 to 180 at load: the file cannot tell a chosen 6,000 from the old default, and no player has the old one |
 | The sighting on Orientation and SolarAngle | two game logic values the telescope does not use. Orientation is already a compass bearing on the dish; SolarAngle is the Daylight Sensor's angle of a sky body from the sensor's face, which for the telescope is straight up | Altitude: a height in metres on the avionics, and to an astronomer the angle up from the horizon, the opposite of what Vertical takes. TargetX and TargetY: positions everywhere else, and TargetX is the dish's landing readout |
 | To the nearest 5 degrees | one turn lands inside the 5 degree lock anywhere in the sky; the fine work (the 2 degree alignment for the orbit readings, keeping the lock) stays the chip's | Exact: it would hand the chip the telescope's whole job |
-| NaN once locked onto that comet | the sighting is for finding the comet; once it is found, the lock's own readings take over | Reading on while locked: two readings of one thing, and the chip would never need the lock |
+| The sighting reads on while the telescope is locked onto the comet (changed before release from NaN once locked, for LU's goal that the mechanic can be worked out in play) | a chip that only copies Orientation and SolarAngle into Horizontal and Vertical finds the comet and keeps the lock as it crosses the sky, at most 4.0 degrees off it | NaN once locked, as first built: the chip would lose the comet a few seconds after finding it, find it again and lose it again, and have to steer by AlignmentError, which has no direction |
 | The comet nearest the boresight, with several up | the same choice a dish makes; a telescope turning toward one comet keeps reading that one | The first comet by id: a telescope on its way to one comet would be sent to another |
 | NaN in any storm | the sighting is what the telescope sees, and in a storm the game blanks what it sees | Reading through a storm: the telescope would find a comet the game says it cannot see |
 | TargetX and TargetZ are the Map motherboard's own icon, the point under the comet included when linked and not burning | a player can work the mechanic out without the mod's source (field report); the readout and the icon cannot differ | Two pairs, the commitment point and the landing apart: the icon is one point, and a chip knows which it is by Progress. NaN when not burning: the point under the comet is what a burn is timed by |
@@ -1169,7 +1169,8 @@ In the game, for bt, written and not yet run:
   under the comet; unpowered, NaN; through every burn, every frame, TargetX and TargetZ the icon's (where it
   commits, then where it lands); cases A to E and D as for 0.24.0.
 - `-CometSky`: the telescope turned 30 degrees off the comet reads the rule's sighting of where the game's sky shows
-  it; turned to it every frame it locks, the sighting NaN while locked; after the load, in the storm, NaN with the
+  it; turned to it every frame it locks, and kept turned to it every frame it stays locked for 20 s as the comet
+  moves (the comet out of the last 10 degrees round straight up), the sighting the rule's while locked; after the load, in the storm, NaN with the
   telescope off the comet.
 
 Not judged in the game: several comets up for one telescope (the pure check's), a telescope off or closed, the
@@ -1751,8 +1752,8 @@ What every situation starts from, in a creative world:
 | Step | Do |
 |---|---|
 | Build | a Ground Telescope built facing north, with a chip or logic writers for its Horizontal and Vertical; a computer with a Map motherboard, its trackables switch on; a Small Satellite Dish built facing north, powered, its Setting at 200 W (a Medium or Large dish holds the link from further off, for more power), with logic writers for its Horizontal and Vertical |
-| Commands | a comet parked as above; `terraform set CometLinkWatts 180` in a world started before 0.25.0 |
-| Check | while the comet is up, the telescope reads its bearing as Orientation and its angle down from straight up as SolarAngle, to 5°; with Horizontal and Vertical set to those it locks on (both then read NaN) and reads its orbit. The Small dish with Horizontal at Orientation plus 180 and Vertical at SolarAngle reads Ratio about 1, closer pointing more, and the comet's CelestialHash once it is 1 or more; its TargetX and TargetZ read the point under the comet, and the Map motherboard shows that point (icy blue), which slides as it passes |
+| Commands | a comet parked as above |
+| Check | while the comet is up, the telescope reads its bearing as Orientation and its angle down from straight up as SolarAngle, to 5°; with Horizontal and Vertical set to those it locks on, and copied again every tick it stays locked as the comet moves; within 2° it reads its orbit. The Small dish with Horizontal at Orientation plus 180 and Vertical at SolarAngle reads Ratio about 1, closer pointing more, and the comet's CelestialHash once it is 1 or more; its TargetX and TargetZ read the point under the comet, and the Map motherboard shows that point (icy blue), which slides as it passes |
 
 ### Cut
 
@@ -1860,7 +1861,10 @@ Off:
   fall's impact event is made again, as after a load.
 - **A rocket running a comet action goes idle**, the game's own idle, and its action is kept: saved with the
   world while off (the same comets entry, the game's own entry saying idle), and taken up again when comets are on,
-  as after a load. A burn goes on, as after a load, once comets are on and its comet is back in the sky.
+  as after a load. A burn goes on, as after a load, once comets are on and its comet is back in the sky. From
+  0.25.0 a rocket whose action the game's server tick reaches before the frame's stand-down is stood down the same
+  way, from the action's own Evaluate (`CometActions.Evaluated`): until then the game closed the refused action and
+  idled the rocket with its action lost (bt REPORT-035, `-CometDebug`).
 - The comets entry of the save is written and read while off as when on, and a site a comet holds stays on the
   map, so turning comets off never costs a comet.
 
