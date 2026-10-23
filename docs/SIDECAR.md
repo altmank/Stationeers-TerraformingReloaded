@@ -58,7 +58,7 @@ per-world value comes back for free. Nothing else has a carrier like that.
     <Setting Key="OrbitInclinationDegrees" Value="60" />
     <Setting Key="LandingExtentMetres" Value="8192" />
     <Setting Key="EntryWindowSeconds" Value="50" />
-    <Setting Key="CometLinkWatts" Value="6000" />
+    <Setting Key="CometLinkWatts" Value="180" />
     <Setting Key="OrbitSpeed" Value="400" />
     <Setting Key="DeorbitDeltaV" Value="108.5" />
     <Setting Key="GroundZeroMetresAt1e6" Value="186" />

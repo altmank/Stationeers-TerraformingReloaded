@@ -286,7 +286,9 @@ Calculated, not measured.
 - **Ground Telescope.** Locks onto the comet within 5° and reads it within 2°. Built facing north, its
   Horizontal is the comet's compass bearing and its Vertical the comet's angle down from straight up (90 less
   its height), so they give the point directly. During any storm the orbit readings go blank, which a chip
-  that burns on its own has to allow for.
+  that burns on its own has to allow for. From 0.25.0, while a comet is up and the telescope is not locked onto
+  it, it reads the comet's bearing as Orientation and its angle down from straight up as SolarAngle, each to the
+  nearest 5°, so one turn finds it (*Coarse sighting and the landing readouts*).
 
 ### As built (stage 5, 0.20.0)
 
@@ -410,10 +412,10 @@ link, who commands and Progress here still hold.
 
 | Part | Device | What it does |
 |---|---|---|
-| Watching | Ground Telescope | reads a locked comet's direction and orbit by logic (stage 5, unchanged) |
+| Watching | Ground Telescope | reads a locked comet's direction and orbit by logic (stage 5), and where an unlocked one is to 5° (0.25.0) |
 | Commanding | Satellite dish | the comet's engines run only while a dish holds a radio link to it |
 | The maths | the player's chip | reads the telescope, writes the dish: how hard to push, and which way |
-| Feedback | Map motherboard | shows where the comet comes down, moving live during the burn |
+| Feedback | Map motherboard | shows where the comet comes down, moving live during the burn; the dish reads the same point out as TargetX and TargetZ (0.25.0) |
 
 ### The link
 
@@ -433,19 +435,24 @@ asks for more watts. A comet is not made a game contact: the game saves its cont
 motherboard, lets a dish interrogate one and call it down to a landing pad, and the unmodded game would load a
 contact with no trader behind it.
 
-With `CometLinkWatts` at 6,000 W, at the dish's full power:
+With `CometLinkWatts` at its default of 180 W (0.25.0; 6,000 W until then, *Coarse sighting and the landing
+readouts*, below):
 
 | Dish | Its watts | Turns | Holds the link within | Follows a comet? |
 |---|---|---|---|---|
-| Small | 50 to 200 W | 9 degrees a second | never | |
-| Medium | 500 to 7,500 W | 1.8 across, 0.9 up and down | 7.2 degrees at 7,500 W | yes, falling a little behind on a pass close overhead |
-| Large | 2,000 to 50,000 W | 0.36 up and down, 0.36 to 1.44 across | 22.1 degrees at 50,000 W | no: it is set ahead and the comet crosses its beam, about 40 s |
+| Small | 50 to 200 W | 9 degrees a second on each axis | 5.0 degrees at 200 W, 2.0 at 180 W, never below 180 W | yes, with time to spare |
+| Medium | 500 to 7,500 W | 1.8 across, 0.9 up and down | 16.8 degrees at 500 W, 74.25 at 7,500 W | at its lowest it is set ahead of the comet; at full power pointing barely matters |
+| Large | 2,000 to 50,000 W | 0.36 up and down, 0.36 to 1.44 across | 27.0 degrees at 2,000 W, 154 at 50,000 W | it need not: at full power it holds a comet anywhere in the sky unless turned away from it |
 
 A parked comet crosses the sky at 0.97 degrees a second (once round in 372 s). A dish turns only while it is on,
-powered and built.
+powered and built. Every dish built facing north beams at its Horizontal plus 180, and the Medium dish's Vertical
+is eased (*Coarse sighting and the landing readouts*, "Pointing a dish").
 
 **What it costs.** While a dish commands a burn it draws its whole Setting from its cable network, as it does while
-interrogating a trader. A network that cannot give that unpowers the dish, and the link goes.
+interrogating a trader. A network that cannot give that unpowers the dish, and the link goes. A 150 s burn draws
+30 kJ through a Small dish at 200 W, 75 kJ through a Medium one at its lowest 500 W, 1.1 MJ at its full 7,500 W
+and 7.5 MJ through a Large one at 50,000 W: the bigger dish's looser link is paid for in power (CALC; in LU's
+Venus world a dish at 7.5 kW on a battery drained a small base's batteries overnight).
 
 ### The order: what a chip writes and reads on a dish
 
@@ -467,10 +474,11 @@ Read, on the host where logic runs; NaN where the dish holds no link (Ratio: whe
 | Fuel | the comet's fuel, moles of premix |
 | Mass | the comet, its engines and its fuel, kg |
 | Thrust | what its engines give at this dish's Throttle, N |
+| TargetX, TargetZ | from 0.25.0, world x and z in metres of the point the Map motherboard draws for this dish's link: linked and not burning, the point under the comet now; burning before commitment, where it commits if the burn goes on as ordered; committed, where it lands if the burn ends now. NaN also during a burn that never commits as ordered, which has no icon |
 
 None of these is used by any dish in the game (grep of the decompile). Activate is not used: on a dish it interrogates
-or calls down a trader. Where the comet will land is not read out by logic: the chip is the maths, from the
-telescope's readings and the rules below. The Map motherboard shows it to the player.
+or calls down a trader. Until 0.25.0 where the comet would land was not read out by logic, and the chip had to work it
+out from the telescope's readings and the rules below (*Coarse sighting and the landing readouts*).
 
 ### Who commands
 
@@ -638,12 +646,12 @@ brings D down by the verb.
 | Decision | Goal served | Alternative, and why it lost |
 |---|---|---|
 | The link is the mod's own check, made of the dish's own pieces in the order the game's interrogation uses them | 4, the game's own rule; saves stay loadable | Making the comet a game contact: the game saves contacts, the Comms motherboard offers it, a dish can interrogate it and call it to a landing pad, and the unmodded game loads a contact with no trader |
-| `CometLinkWatts` 6,000 W, the low end of the game's hardest contacts | LU's "pointed and enough power"; pace by build effort and power, not a cap | 200 W, the top of the medium traders' band: every dish could command, and pointing would matter only to the Small dish (the Medium holds within 71 degrees, the Large anywhere above the horizon), so a dish's turning would never count. 8,000 W: only the Large dish, which cannot follow a comet |
+| **Superseded in 0.25.0** (180 W, the Small dish at full power within the telescope's lock): `CometLinkWatts` 6,000 W, the low end of the game's hardest contacts | LU's "pointed and enough power"; pace by build effort and power, not a cap | 200 W, the top of the medium traders' band: every dish could command, and pointing would matter only to the Small dish (the Medium holds within 71 degrees, the Large anywhere above the horizon), so a dish's turning would never count. 8,000 W: only the Large dish, which cannot follow a comet |
 | No link while the comet is below the horizon, whatever the watts | LU: "the comet sets below the horizon, link lost"; the planet is in the way | The dish's rule alone: a Large dish at 50 kW would hold a comet 60 degrees below the horizon |
 | A dish draws its whole Setting while it commands a burn | pace by cost: the watts are real power, as for an interrogation | The game's flat idle draw: the power would cost nothing |
 | Throttle and Orientation, written on the dish | the chip writes burn on/off and the push direction (the brief); Throttle is the engine's own logic value, with the engine's own meaning | Activate: on a dish it interrogates a trader. Setting: the dish's watts. An on/off value alone: no part burns, for the same code |
 | Orientation from straight back along the path, positive to the right of travel seen from above | the push direction the brief names: retrograde, or angled to the side | A compass bearing: the push that matters is relative to where the comet is going, which changes every pass |
-| The predicted landing is not a logic readout; only the Map motherboard shows it | "a player's chip is the maths" | TargetX and TargetZ, as stage 5's bay read out: a chip would be handed the answer and the telescope would be decoration |
+| **Superseded in 0.25.0** (TargetX and TargetZ, LU approved: in play a player could not work the mechanic out without the mod's source): The predicted landing is not a logic readout; only the Map motherboard shows it | "a player's chip is the maths" | TargetX and TargetZ, as stage 5's bay read out: a chip would be handed the answer and the telescope would be decoration |
 | Coming down and where along the path by a real orbit (an ellipse from the burn's end point), with D and V settings | 4, a fact-based rule; short push lands far ahead, long push steep and close, as LU asked | A lead that falls in a straight line with the Δv: no fact behind its shape |
 | V = 400 m/s, the game's own speed coming down from orbit | 4; a median comet comes down in about a minute of burn, inside a pass | Phobos's real orbital speed, 2.14 km/s: D would be 580 m/s, six minutes of burn for a median comet with two engines, longer than any pass |
 | D from Phobos's orbit over Mars's real radius, on every world | one figure, as the parked orbit is Phobos's everywhere | Each world's own radius: the game has none, and the orbit's radius is the same everywhere |
@@ -662,7 +670,7 @@ brings D down by the verb.
 | The time to the comet's next highest, which only the bay read out, is gone with it (`CometSkyRules.NextHighestSeconds` and its check) | no shipped code without a use; a chip works passes out from the telescope's readings | A dish readout of it: it would hand the chip the timing the design leaves to the chip |
 | A burn that ends having brought the comet down while another comet is coming down (a console comet called during the burn) leaves it parked with what it burnt gone | one comet comes down at a time, and no new state | Holding the burn's end until the other has landed: a burn that went on with no engines running |
 | The dish orders are saved for every dish with one, comet or no comet, and a dish's order goes when the dish does | a chip's Throttle and Orientation survive a load, as the dish's own Setting does | Saving orders only during a burn: a chip that set them once would find them gone after a load |
-| `tools/LiveCheck` and Stage 8 point a Large dish by setting its angles as a load does, at a Setting of 7,500 W | the link is judged as the dish's own boresight gives it, the same at any frame rate | Turning a dish by its logic values: the Large dish cannot follow a comet, and the Medium dish's boresight comes from its animator, which a headless game may not run |
+| `tools/LiveCheck` and Stage 8 point a Large dish by setting its angles as a load does, at a Setting of 7,500 W (from 0.25.0 `-CometFireControl` points a Small dish at 200 W the same way) | the link is judged as the dish's own boresight gives it, the same at any frame rate | Turning a dish by its logic values: the Large dish cannot follow a comet, and the Medium dish's boresight comes from its animator, which a headless game may not run |
 
 ## Landing on and off the map (0.24.0)
 
@@ -1028,6 +1036,145 @@ In the game, for bt, written and not yet run:
 The commitment exactly overhead is the pure check's (a comet only passes exactly overhead by chance); `-CometFireControl`
 O commits at the highest pass it finds and judges the point against the rule.
 
+## Coarse sighting and the landing readouts (0.25.0)
+
+LU approved, 2026-10-22 ("okay, build it"), from a field report: an agent built ground fire control in LU's Venus
+world on 0.24.0 and found that it works but cannot be worked out without the mod's source. Measured there:
+
+- At `CometLinkWatts` 6,000 W only the Medium and Large dishes can link. The Medium dish tilts 0.92 degrees a second
+  and did not get onto the comet on Venus's low passes, 10 to 35 degrees up, before it set. With
+  `terraform set CometLinkWatts 180` the Small dish followed it and linked on the first pass (Ratio 1.03).
+- Finding the comet is blind: the telescope reports only within its 5 degree lock, and a search took 90 to 140 s of
+  a pass that lasts at most 186 s.
+- Where a burn commits and lands is on no readout; a chip had to carry `FireControl`'s rules.
+- Every dish's beam is at its Horizontal plus 180, the Medium dish's Vertical is eased and the Small dish's is not
+  ("Pointing a dish", below).
+- A Medium dish at its 7.5 kW Setting, fed from a battery, drained a small base's batteries overnight.
+
+### The link: 180 W
+
+`CometLinkWatts` defaults to 180 W: what a Small Satellite Dish at its full 200 W puts on a comet as far off its
+boresight as the Ground Telescope still holds one, 5 degrees (`GroundTelescope.PARTIAL_ALIGNMENT`), by the game's own
+multiplier, 200 x 0.9 (`FireControl.LinkWattsDerived`, held by `FireControl.Check`). The cheapest dish then has to
+point as well as the telescope sees, and a bigger dish holds the link further off for the power it draws while it
+commands: a cost, not a cap (the table in *The link*, above). A Small dish set from the telescope's sighting, below,
+is within 3.5 degrees of the comet, so it holds the link.
+
+A world started before 0.25.0 keeps the 6,000 W its file recorded, and a config written before 0.25.0 keeps it for
+new worlds: neither file can tell a value a player chose from the old default (decisions, below). The CHANGELOG
+tells players how to set 180.
+
+### The Ground Telescope's coarse sighting
+
+While a parked comet is above the horizon and the telescope, built, on, powered and open, is not locked onto it, the
+telescope reads:
+
+| Logic value | What |
+|---|---|
+| Orientation | the comet's compass bearing, degrees clockwise from north (+z) through east (+x), to the nearest 5: 0 to 355 |
+| SolarAngle | the comet's angle down from straight up, degrees, to the nearest 5: 0 to 90 |
+
+For a telescope built facing north they are the Horizontal and Vertical that point it within 2.5 x sqrt 2 = 3.5
+degrees of the comet, inside its 5 degree lock, wherever the comet is (`CometSkyRules.Sighting`, swept over the sky
+by `CometSkyRules.Check`). Turned to them, it locks; a chip that writes them every tick follows the comet as it
+turns.
+
+- **With several comets up** it reads the one nearest its boresight, the first by id of two as near
+  (`CometSkyRules.Nearest`), as a dish takes the parked comet nearest its boresight.
+- **NaN** once the telescope is locked onto that comet (its CelestialHash is the comet's, and the lock's own
+  readings take over); during any storm, when the game blanks the telescope's orbit readings
+  (`GroundTelescope.IsAligned`) and its tooltip says weather is obscuring it; with the telescope off, unpowered,
+  unbuilt or closed; and with no parked comet up.
+- **Read on the host**, where logic runs, from the direction the game's sky shows each comet in, judged once a frame
+  on the main thread, as a dish's link is (`CometTelescope`).
+- Neither value is used by the Ground Telescope or the classes it is built on (grep of the decompile: Orientation is
+  read on suits and the AIMeE, SolarAngle on the Daylight Sensor).
+
+### The dish's landing readouts
+
+TargetX and TargetZ on the dish (*The order*, above) read the very icon the Map motherboard draws for the dish's link
+(`CometFireControl.ViewOf`), so the two cannot differ: the point under the comet while the dish holds the link and
+nothing burns, where it commits if the burn goes on as ordered, then where it lands if the burn ends now. This
+reverses 0.23.0's "the predicted landing is not a logic readout". The player still chooses the target, when to burn
+and when to cut; a chip no longer has to carry the mod's rules to do it.
+
+### Pointing a dish (the game's own, measured in play)
+
+Read back from each dish's `DishForward` at seven angles in LU's Venus world (field report), and from the code:
+
+- **Every Satellite Dish built facing north beams at its Horizontal plus 180**: Horizontal 0 points south. A Ground
+  Telescope built facing north looks along its Horizontal. So a dish follows the telescope's sighting with Horizontal
+  set to Orientation plus 180.
+- **The Medium dish's Vertical is eased**: Vertical 0, 15, 30, 45, 60, 75 and 90 point 0, 9.0, 24.4, 45.0, 65.6, 81.0
+  and 90 degrees down from straight up, because its boresight comes from its animator (`SatelliteDish.Vertical`
+  sets an animator value). The Small dish's Vertical is the angle itself (`SmallSatelliteDish.SetDishRotation`, a
+  straight turn), as the telescope's is, and so is the Large dish's.
+- **The Small dish takes its boresight before it turns** (its angle setters read `DishForward` before
+  `SetDishRotation`), so the boresight the game judges trails its last turn by one step: a frame's turn while it
+  moves, nothing a player can see. `tools/LiveCheck` sets its angles once more so its boresight is on them.
+
+### Pass heights on Venus (investigated, nothing changed)
+
+The field report saw Venus's passes peak 10 to 35 degrees up, where the design says the tilt brings passes close
+overhead everywhere. Both hold. Worked with `CometSkyRules`' own frame and orbit over 40 hours of Venus (`Venus.xml`:
+latitude 44.1, axis (0.045, -0.999, 0), a day of -116.75 Earth days; `celestialbodies.xml`: a year of 225):
+
+- **The tilt does reach overhead on Venus.** The zenith sits 46 degrees from the planet's axis (90 less the
+  latitude) and the orbit's pole 60 degrees from it, so over a day the angle between them sweeps from 14 to 106
+  degrees and a pass's highest point from 14 degrees up to straight overhead. 387 passes peaked between 14.0 and
+  89.9 degrees, half of them above 62.
+- **But about one pass in four peaks under 35 degrees** (27 %, against 6 % of 267 passes over 40 hours of Mars, whose
+  lowest peaked at 27.7): at Venus's latitude the zenith spends a quarter of each day near the side of the sky the
+  orbit's pole is on. The low ones come one or two in a row, once every sky day.
+- **The sky day on Venus is 1,823 real seconds, not 1,200** (from the code, `RotatingCelestialBody` and
+  `OrbitalSimulation.CalculateTimeScale`): Venus's year of 225 Earth days is 1.9 of its own days, and the sky turns once
+  in 1,823 s: in 1,200 s it turns 237 degrees while the sun moves 123 degrees the other way along Venus's orbit, so
+  the sun's day stays 1,200 s. The
+  ground therefore turns 73.5 degrees under the comet between passes, not the 112 the design gives (that is Mars's),
+  about five passes a sky day, and the pattern drifts 7 degrees a sky day. Two passes in a row can both peak under 35
+  degrees.
+
+Nothing is wrong in the code. `OrbitInclinationDegrees` is the lever, a world setting: by the same arithmetic, tilted
+90 degrees no pass on Venus peaks under 44 degrees, but on Mars the lowest possible falls from 18 to 12. LU's call.
+
+### Decisions made while building (0.25.0)
+
+| Decision | Goal served | Alternative, and why it lost |
+|---|---|---|
+| `CometLinkWatts` 180 W: the Small dish at full power within the telescope's 5 degree lock | a dish a small base can power, that can follow a comet, still has to be pointed; bigger dishes trade power for a looser link (LU: pace by cost, not caps). 0.23.0 turned down 200 W because pointing would then matter only to the Small dish; in play that is the one dish that can follow a comet, and the looser link of the others is paid for in power | 6,000 W (0.23.0): only the Medium and Large dishes, too slow for a low pass (measured on Venus). A link that weakens with distance: the game's own link has no distance in it, and a parked comet's distance never changes |
+| Worlds and configs that recorded 6,000 W keep it; the CHANGELOG says how to set 180 | no silent change to a value a player may have set; a world's file wins (`SIDECAR.md`) | Rewriting a recorded 6,000 to 180 at load: neither file can tell a chosen 6,000 from the old default |
+| The sighting on Orientation and SolarAngle | two game logic values the telescope does not use. Orientation is already a compass bearing on the dish; SolarAngle is the Daylight Sensor's angle of a sky body from the sensor's face, which for the telescope is straight up | Altitude: a height in metres on the avionics, and to an astronomer the angle up from the horizon, the opposite of what Vertical takes. TargetX and TargetY: positions everywhere else, and TargetX is the dish's landing readout |
+| To the nearest 5 degrees | one turn lands inside the 5 degree lock anywhere in the sky; the fine work (the 2 degree alignment for the orbit readings, keeping the lock) stays the chip's | Exact: it would hand the chip the telescope's whole job |
+| NaN once locked onto that comet | the sighting is for finding the comet; once it is found, the lock's own readings take over | Reading on while locked: two readings of one thing, and the chip would never need the lock |
+| The comet nearest the boresight, with several up | the same choice a dish makes; a telescope turning toward one comet keeps reading that one | The first comet by id: a telescope on its way to one comet would be sent to another |
+| NaN in any storm | the sighting is what the telescope sees, and in a storm the game blanks what it sees | Reading through a storm: the telescope would find a comet the game says it cannot see |
+| TargetX and TargetZ are the Map motherboard's own icon, the point under the comet included when linked and not burning | a player can work the mechanic out without the mod's source (field report); the readout and the icon cannot differ | Two pairs, the commitment point and the landing apart: the icon is one point, and a chip knows which it is by Progress. NaN when not burning: the point under the comet is what a burn is timed by |
+| TargetX and TargetZ, not PositionX and PositionZ | a target is where something is going | PositionX and PositionZ: on a Fixed Beacon or a suit they read where the device itself stands, so a chip would read them as the dish's place |
+| Nothing new is saved or sent | the sighting and the readouts are worked out on the host every frame from what is already there | A new save version or sync layout: nothing in them changes |
+
+### Proof (0.25.0)
+
+`FireControl.Check` holds the 180 W default to its derivation and the link at each dish's full power (the Small one
+within 5 degrees, the Medium 74.25, the Large 154; a Small dish under 180 W never). `CometSkyRules.Check` holds the
+sighting on six cases and a sweep of the sky, every sighting within 2.5 x sqrt 2 degrees and inside the lock, and the
+nearest comet on four cases; `tools/PatchCheck` hands it seven wrong rules (cut down rather than rounded, to 10
+degrees, the height in place of the angle down from straight up, north read as 360, a comet below the horizon
+sighted, the first comet up rather than the nearest, one below the horizon taken as nearest). The telescope's two
+patches bind.
+
+In the game, for bt, written and not yet run:
+
+- `-CometFireControl` on a Small Satellite Dish at 200 W against 180 W: 15 degrees off, no link and TargetX and
+  TargetZ NaN; 4.5 degrees off the link, 5.5 off none; pointed, the link and TargetX and TargetZ the icon's point
+  under the comet; unpowered, NaN; through every burn, every frame, TargetX and TargetZ the icon's (where it
+  commits, then where it lands); cases A to E and D as for 0.24.0.
+- `-CometSky`: the telescope turned 30 degrees off the comet reads the rule's sighting of where the game's sky shows
+  it; turned to it every frame it locks, the sighting NaN while locked; after the load, in the storm, NaN with the
+  telescope off the comet.
+
+Not judged in the game: several comets up for one telescope (the pure check's), a telescope off or closed, the
+Medium dish's eased Vertical (measured in play, not in a run).
+
 ## Near the impact
 
 The pressure wave only breaks what is over its limit. Closer in, an impact does more. Ground zero and the
@@ -1204,7 +1351,7 @@ section, `Celestial terraforming`.
 | OrbitInclinationDegrees | the orbit's tilt to the planet's equator; with the orbit time it sets how far the line moves between passes (the design's `LineShiftPerOrbit`, which is not a number of its own) | 60 | Between passes the ground turns 360 x 372 / 1,200 = 112 degrees (`CelestialRules.TurnPerOrbitDegrees`). A pad's zenith sits 90 - latitude from the planet's axis and the orbit's pole i from it, so over a day the angle between them sweeps from their difference to their sum, and passes go straight overhead when that sweep crosses 90 degrees, which is when i is at least the latitude (`CelestialRules.ClosestPass`). The shipped world farthest from its equator is Mimas, at -58.4; the next whole ten above it is 60, so every shipped world gets passes straight overhead. On Mars (13.5) a day's passes then come within 0 to 73.5 degrees of overhead at their highest, so the line's nearest point sweeps from the pad out to 0.41 R, 2.1 km |
 | LandingExtentMetres | the landing area's half-width, metres from the middle of the map on either axis, never less than the map's own (0.24.0) | 8192 | The game's world extent: past 8,192 m from the origin on any axis the base game deletes everything at the next load (`WorldGrid.WORLD_EXTENTS`, 81,920 tenths of a metre, by `GameManager.DeleteOutOfBoundsObjects`). On every shipped world it leaves a band 6,144 m wide past the 4,096 m map. From a base anywhere on the map, the biggest rocket comet on a Long planet (53.3M mol landing, breaking windows out to 4,950 m) can be thrown to where it spares that base and still land inside: 2,048 + 4,950 = 6,998 m. It does not grow with the planet's size (LU). `FireControl.Check` holds the default to the extent and `CelestialRules.Check` the Long comet inside it. It replaces `DiscRadiusMetres` (5,100 m, stage 2 to 0.23.1: twice the biggest rocket comet's safe distance, shrunk with the drawn curvature and grown with the planet's size), which a world's file that recorded it keeps unread |
 | EntryWindowSeconds | how long a comet falls once its burn has brought it down; every player is warned as it starts; and from 0.24.0 how far a throw carries it, this many metres for every m/s | 50 | A landing rocket starts down at its leg's Δv, 400 m/s (2 x the map's OrbitDistance of 200), from the game's default re-entry height of 25,000 m (ReEntryProfile Low). Falling freely under Mars's gravity of 3.7 m/s^2 it reaches the ground in (-400 + sqrt(400^2 + 2 x 3.7 x 25,000)) / 3.7 = 50.6 s (`CelestialRules.FallSeconds`). Vulcan and Venus (gravity clamped to 5.5) 47.2 s, the Moon 56.1 s, Mimas 58.3 s: one figure, Mars's, rounded |
-| CometLinkWatts | the watts that must reach a parked comet for its engines to answer a Satellite dish (0.23.0) | 6000 | The game's own figure for its hardest contacts, the Large and Exotics traders, 6,000 to 8,000 W (`tradeables.xml` MinimumWattsToContact), the low end of the band. A dish puts its Setting times the game's angle multiplier on a contact, so at full power the Medium Satellite Dish (7,500 W at most) holds the link only within 7.2 degrees of the comet, the Large one (50,000 W) within 22.1 degrees, and the Small one (200 W) never: a dish has to follow the comet, and the player has to build and power one that can |
+| CometLinkWatts | the watts that must reach a parked comet for its engines to answer a Satellite dish (0.23.0) | 180 | From 0.25.0, what the Small Satellite Dish at its full 200 W puts on a comet as far off its boresight as the Ground Telescope still holds one, 5 degrees (`GroundTelescope.PARTIAL_ALIGNMENT`), by the game's own angle multiplier: 200 x 0.9 = 180 W (`FireControl.LinkWattsDerived`). The cheapest dish has to point as well as the telescope sees; at full power the Medium one (7,500 W) holds the link within 74.25 degrees and the Large one (50,000 W) within 154, for the power they draw while they command. Until 0.25.0, 6,000 W, the low end of the game's hardest contacts (`tradeables.xml` MinimumWattsToContact 6,000 to 8,000 W), which only the two slow dishes could reach |
 | OrbitSpeed | a parked comet's speed in its orbit (0.23.0); from 0.24.0 only how much a push to the side of its track before it is committed wastes | 400 | A rocket brought from Entry to the ground in the game starts down at its leg's Δv, 2 x the map's OrbitDistance of 200, straight down onto its pad with no drift (`Rocket.cs`): in the game's own terms all of an orbit's speed taken off is a vertical fall from it at 400 m/s. Phobos's real orbital speed, 2.14 km/s, would make every burn six times longer than a pass |
 | DeorbitDeltaV | the backward Δv that commits a parked comet to coming down (0.23.0) | 108.5 | A round orbit of radius r over a planet of radius R comes down once its speed is cut to sqrt(2 R / (r + R)) of itself. The parked orbit is Phobos's, 9,376 km (`celestialbodies.xml`), over Mars's radius, 3,389.5 km (a real figure: the game has none): 400 x (1 - sqrt(2 / 3.766)) = 108.5. `FireControl.Check` holds the default to this. Until 0.24.0 the rule took the radius ratio back from the two settings to work out where along its path a burn landed |
 | GroundZeroMetresAt1e6 | r0 at 1e6 mol; the zones grow from it with the cube root of the moles | 186 | The wave rule (`COMET.md` section 3), dP = 400 x (n / 1e7)^(2/3) x (2000 / d)^2 kPa. The strongest limit any structure has is the Reinforced Wall's 10,000 kPa; at 1e6 mol the wave passes it inside d = 2000 x sqrt(400 x 0.1^(2/3) / 10,000) = 185.7 m. Ground zero, where everything goes whatever its limit, is where the wave already breaks everything. A fixed peak's distance goes as n^(1/3), so the zones' cube root is the wave's own |
@@ -1603,9 +1750,9 @@ What every situation starts from, in a creative world:
 
 | Step | Do |
 |---|---|
-| Build | a Ground Telescope built facing north, with a chip or logic writers for its Horizontal and Vertical; a computer with a Map motherboard, its trackables switch on; a Medium or Large Satellite Dish, powered, its Setting near the top of its range |
-| Commands | a comet parked as above |
-| Check | the telescope locks on with Horizontal set to the comet's bearing and Vertical to its angle down from straight up, and reads its orbit; the dish pointed at the comet reads Ratio 1 or more and the comet's CelestialHash; the Map motherboard shows the point under the comet (icy blue), which slides as it passes |
+| Build | a Ground Telescope built facing north, with a chip or logic writers for its Horizontal and Vertical; a computer with a Map motherboard, its trackables switch on; a Small Satellite Dish built facing north, powered, its Setting at 200 W (a Medium or Large dish holds the link from further off, for more power), with logic writers for its Horizontal and Vertical |
+| Commands | a comet parked as above; `terraform set CometLinkWatts 180` in a world started before 0.25.0 |
+| Check | while the comet is up, the telescope reads its bearing as Orientation and its angle down from straight up as SolarAngle, to 5°; with Horizontal and Vertical set to those it locks on (both then read NaN) and reads its orbit. The Small dish with Horizontal at Orientation plus 180 and Vertical at SolarAngle reads Ratio about 1, closer pointing more, and the comet's CelestialHash once it is 1 or more; its TargetX and TargetZ read the point under the comet, and the Map motherboard shows that point (icy blue), which slides as it passes |
 
 ### Cut
 
@@ -1651,9 +1798,9 @@ What every situation starts from, in a creative world:
 
 | Step | Do |
 |---|---|
-| Build | as for tracking, with a chip or logic writers for the dish's Throttle and Orientation, and a power supply for the dish's whole Setting while it burns |
-| Commands | a comet parked at Entry and well up in the sky; the dish pointed at it (Ratio 1 or more); Throttle 100 and Orientation the compass bearing straight back along the way the Map motherboard's point under it slides; once Progress reads 1, Orientation the bearing to throw it on; then Throttle 0 |
-| Check | Progress rises, Fuel falls; until it reads 1 the Map motherboard's icon says where it will start down; from then on where it lands if the burn ends now, 50 m further for every m/s thrown; at Throttle 0 every player is warned and it lands there 50 s later. Throttle 0 before Progress 1 leaves it parked with less fuel; turning the dish away ends the burn as Throttle 0 does |
+| Build | as for tracking, with a chip or logic writers for the dish's Throttle and Orientation, and a power supply for the dish's whole Setting while it burns (200 W for the Small dish) |
+| Commands | a comet parked at Entry and well up in the sky; the dish following it (Ratio 1 or more), from the telescope's Orientation and SolarAngle or its own Ratio; Throttle 100 and Orientation the compass bearing straight back along the way the dish's TargetX and TargetZ slide; once Progress reads 1, Orientation the bearing to throw it on; then Throttle 0 when TargetX and TargetZ reach the target |
+| Check | Progress rises, Fuel falls; until it reads 1 the dish's TargetX and TargetZ and the Map motherboard's icon say where it will start down; from then on where it lands if the burn ends now, 50 m further for every m/s thrown; at Throttle 0 every player is warned and it lands there 50 s later. Throttle 0 before Progress 1 leaves it parked with less fuel; turning the dish away ends the burn as Throttle 0 does |
 | Skip it | `terraform comet down <id>` (it lands at the point under it, from the world's origin), or `terraform comet down <id> <throw> <bearing>` to throw it |
 
 ### Impact zones
@@ -1726,14 +1873,15 @@ Off:
 
 ## Open
 
-- Ground fire control (0.23.0) has not been played: `CometLinkWatts` (6,000 W), `OrbitSpeed` (400 m/s) and
-  `DeorbitDeltaV` (108.5 m/s) are LU's to revisit after play, as is whether a heavy comet, which needs engines in
-  proportion to come down within a pass, asks too much of Rig.
+- Ground fire control (0.23.0) has been built in play but no burn has been run there: `CometLinkWatts` (180 W from
+  0.25.0), `OrbitSpeed` (400 m/s) and `DeorbitDeltaV` (108.5 m/s) are LU's to revisit after play, as is whether a
+  heavy comet, which needs engines in proportion to come down within a pass, asks too much of Rig.
 - A dish's whole Setting drawn while it commands a burn is built and bound, but no run has had a dish on a cable
   network: the headless runs hold the dish powered with no cable, where the game asks no draw of it.
 - The Medium Satellite Dish's boresight follows its animator; whether a dedicated server with no camera runs that
   animator, so a Medium dish holds a link there, is not known. The game's trading on a dedicated server suggests
-  it does. The runs use the Large dish, whose boresight is set directly.
+  it does. The runs use the Large dish and, from 0.25.0 in `-CometFireControl`, the Small one, whose boresights are
+  set directly.
 
 - Burning the comet: no single ice site on Mars's map holds both methane and oxygen (volatiles come with
   carbon dioxide, oxygen with nitrogen), so a comet can feed its own engines only if Cut mixes two sites. The

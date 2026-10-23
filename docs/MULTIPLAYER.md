@@ -113,8 +113,8 @@ Nothing they see is wrong in the host's simulation, and nothing they do can chan
   id, the world and the host's Celestial terraforming settings, and the game places every body by the sky's
   clock, which it sends in every state update. So the comet is in the same place on every machine and
   nothing is sent while it orbits. A Ground Telescope works its lock out on every machine, as it does for the
-  game's own bodies; its logic values, and a Satellite dish's comet readouts and orders, are read and written
-  on the host, where logic runs, and only the host judges a dish's link and runs a burn. The Map motherboard's
+  game's own bodies; its logic values (its coarse sighting of a comet among them), and a Satellite dish's comet
+  readouts and orders, are read and written on the host, where logic runs, and only the host judges a dish's link and runs a burn. The Map motherboard's
   icon for each link and the glow in the sky are drawn by each player's game from its own copy of the comets,
   the links and the burns, by the same rule on the shared clock.
 - **A comet brought down falls the same on every machine.** The host's burn, as it ends, takes the comet off the list and puts

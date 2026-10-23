@@ -13,8 +13,7 @@ changing.
   comet across a low pass, which the Medium dish does not. A bigger dish holds the link from further off, about 74
   degrees for a Medium dish at its full 7,500 W and from almost anywhere in the sky for a Large one, but it draws
   its whole setting from its cable network for as long as it runs the comet's engines: a 150 second burn takes
-  30 kJ through a Small dish and 1.1 MJ through a Medium one at full power, enough to drain a small base's
-  batteries at night.
+  30 kJ through a Small dish and 1.1 MJ through a Medium one at full power.
 - **The Ground Telescope points you at a comet.** While a comet waiting in orbit is above the horizon and the
   telescope is not on it, the telescope reads the comet's compass bearing as `Orientation` and its angle down from
   straight up as `SolarAngle`, each to the nearest 5 degrees. On a telescope built facing north, set its Horizontal
