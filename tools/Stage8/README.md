@@ -107,9 +107,9 @@ rig, delete `G:\TRStage8` once nothing of it runs.
 | Process | Started by | Session | Window |
 |---|---|---|---|
 | `task.ps1` | the operator, over ssh | 0 | none |
-| `task-go.ps1` and `run.ps1` | the scheduled task `TR-Stage8` | lu's desktop session | a PowerShell window |
-| `G:\TRStage8\server\rocketstation_DedicatedServer.exe -batchmode -nographics` | `run.ps1` | lu's desktop session | hidden |
-| `G:\TRStage8\client\rocketstation.exe -screen-fullscreen 0` | `run.ps1` | lu's desktop session | 1600 x 900 |
+| `task-go.ps1` and `run.ps1` | the scheduled task `TR-Stage8` | the interactive desktop session | a PowerShell window |
+| `G:\TRStage8\server\rocketstation_DedicatedServer.exe -batchmode -nographics` | `run.ps1` | the interactive desktop session | hidden |
+| `G:\TRStage8\client\rocketstation.exe -screen-fullscreen 0` | `run.ps1` | the interactive desktop session | 1600 x 900 |
 
 ## The run
 

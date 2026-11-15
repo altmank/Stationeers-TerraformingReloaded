@@ -17,3 +17,4 @@ __pycache__/
 
 # the leak test's run logs (tools/LeakTest/leaktest.py)
 tools/LeakTest/results/
+package.stamp

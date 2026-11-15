@@ -53,6 +53,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# The game and the dedicated server run only inside a VM rig, never on the host machine's desktop.
+if ((Get-CimInstance Win32_ComputerSystem).Model -ne 'Virtual Machine') {
+    Write-Host 'BLOCKED: Stage8\run.ps1 starts the game, and this is the host, not a VM rig. Run it in a VM rig. Game not started.'
+    exit 1
+}
 $repo = Split-Path (Split-Path $PSScriptRoot)
 $serverDir = Join-Path $Root 'server'
 $serverData = Join-Path $Root 'server-data'
