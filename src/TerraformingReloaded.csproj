@@ -8,6 +8,7 @@
     <Version>0.22.5</Version>
     <Nullable>disable</Nullable>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <PathMap>$([System.IO.Path]::GetFullPath("$(MSBuildThisFileDirectory)..\"))=/_/</PathMap>
   </PropertyGroup>
 
   <!-- Override with -p:GameDir=... or the STATIONEERS_DIR environment variable. -->

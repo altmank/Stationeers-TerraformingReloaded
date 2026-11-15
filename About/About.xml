@@ -84,12 +84,44 @@ Inspired by Elmotrix's Terraforming Mod. This is a new mod written for the curre
 Developed with the use of generative AI, and tokens aren't free. Buy me a coffee:
 [url=https://ko-fi.com/xceled]ko-fi.com/xceled[/url]
   </Description>
-  <ChangeLog>v0.14.0
+  <ChangeLog>
+v0.22.5
+- Comets are now experimental and off by default, in every world. Turn them on for a world with terraform set CometsEnabled true, at your own risk. Off, nothing about comets is offered or shown; a comet already in flight stops where it is and carries on when you turn them on again.
+- Debug commands for setting up a comet by hand: terraform comet discover, terraform comet rocket, terraform comet arrive.
+v0.22.4
+- Two copies of the mod in one game (Workshop and local) now log that it is loaded twice and the second stays out of the way. Keep one.
+v0.22.3
+- A comet's smoke column no longer drops out of sight partway through its rise. The comet's own log lines are in BepInEx\LogOutput.log.
+v0.22.2
+- A falling rock that lands on a structure always damages it, once, whatever the structure's shape.
+v0.22.1
+- On a dedicated server, terraform comet comes down in front of a player (the one who ran it with serverrun, else the first online).
+v0.22.0
+- Close to an impact a comet does more than its pressure wave: ground zero destroys every structure, the fireball heats what is near, and the sound and darker sky follow the comet's size. New setting FireballHeatFactor.
+v0.21.0
+- Bring a comet down: a new Deorbit action on the rocket map screen for a rocket at orbit. Everyone is warned when it lands. A save while a comet falls keeps it.
+v0.20.0
+- A comet in orbit is a moon in the sky: the Ground Telescope can track it, and a rocket at orbit can aim it with its payload bay.
+v0.19.0
+- Comets are made and sent by rocket: four new actions on the rocket map screen. A comet weighs what was cut from its site. Saves stay loadable without the mod.
+v0.18.0
+- Comets are objects on the rocket map screen, saved with the world and seen by every player. Comet size follows the planet's size.
+v0.17.0
+- New config section, Celestial terraforming: thirteen settings for comets. Each world keeps its own; in multiplayer the host's apply.
+v0.16.1
+- A comet comes down on the ground you see, at the height of the ground where it lands.
+v0.16.0
+- A comet's impact reaches your base: a pressure wave that hits anyone outside, with sound, smoke that shows what the comet is made of, and a darker sky afterwards. Everyone sees the same comet.
+v0.15.0
+- New: terraform comet &lt;mol&gt; &lt;gas&gt;:&lt;share&gt; calls a comet down on the planet and adds its gas (host only).
+v0.14.0
 - New, off by default: a storm floor and ceiling. terraform set StormFloorKelvin &lt;K&gt; stops a storm taking the planet colder than that (StormCeilingKelvin: hotter). Only the storm's own effect is limited.
 v0.13.2
 - Fixed a crash when rain turns to snow, or snow to rain.
 v0.13.1
 - Clearer config editor text: a world setting there only applies to new worlds; change a world already started with terraform set while playing it.
+v0.13.0
+- New, off by default: the planet's air can catch fire (terraform set PlanetAirBurns on).
   </ChangeLog>
   <WorkshopHandle>3805529206</WorkshopHandle>
   <Tags />

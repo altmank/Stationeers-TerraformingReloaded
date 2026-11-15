@@ -1,0 +1,5 @@
+# Protected suites (P108): `lane.ps1 land -Mod TerraformingReloaded` runs each on the merged tree and refuses the land if any fails.
+# One per line: `name | command`, run by pwsh from the repo root, exit 0 = pass. Keep it fast and always green.
+# gate: the release build the way a release runs it (version check, dotnet build of the shipped project against the installed game, patch check, package).
+# nocache (P127): the gate reads outside the tree (the game and BepInEx assemblies), so a pass on an identical tree can go stale when a game patch lands (P113).
+gate | pwsh -NoProfile -File build.ps1 | nocache

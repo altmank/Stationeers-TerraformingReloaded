@@ -53,6 +53,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# No game or dedicated server runs on the host's desktop, only inside a VM rig (P62; LU 11-10: "somthing is running a
+# dedicated server outside the vms"). Rig guests are Hyper-V virtual machines.
+if ((Get-CimInstance Win32_ComputerSystem).Model -ne 'Virtual Machine') {
+    Write-Host 'BLOCKED: CometShotun.ps1 starts the game, and this is the host, not a VM rig (P62). Use the VM route: RigVM hostm-client-run.ps1 on a pool rig, on request. Game not started.'
+    exit 1
+}
 if (-not $GameDir) { $GameDir = 'C:\Program Files (x86)\Steam\steamapps\common\Stationeers' }
 $root = Split-Path (Split-Path $PSScriptRoot)
 $exe = Join-Path $GameDir 'rocketstation.exe'
