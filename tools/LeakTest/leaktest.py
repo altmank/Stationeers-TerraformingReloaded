@@ -62,6 +62,13 @@ def ps(script, *args):
                           capture_output=True, text=True)
 
 
+def require_vm():
+    """The game and the dedicated server run only inside a VM rig, never on the host machine's desktop."""
+    r = subprocess.run(['pwsh', '-NoProfile', '-Command', '(Get-CimInstance Win32_ComputerSystem).Model'], capture_output=True, text=True)
+    if r.stdout.strip() != 'Virtual Machine':
+        raise Stop('BLOCKED: this starts a dedicated server, and this is the host, not a VM rig. Run it in a VM rig. Server not started.')
+
+
 class Rig:
     def __init__(self, results=RESULTS):
         if not TS_ROOT or not os.path.isdir(TS_ROOT):
@@ -92,6 +99,7 @@ class Rig:
             raise Stop('setup failed: ' + r.stdout[-400:] + r.stderr[-400:])
 
     def start(self, world=None, save=None):
+        require_vm()
         if game_running():
             raise Stop("the owner's game is running")
         os.environ['TR_LIVECHECK_INJECT'] = '0'

@@ -20,10 +20,10 @@
 
 .PARAMETER Target
   The folder the package is copied into (default Documents\My Games\Stationeers\mods\TerraformingReloaded).
-  Its contents are replaced. Both deploys take the bt game lock only around the remove and copy.
+  Its contents are replaced. Both deploys take the game lock only around the remove and copy.
 
 .PARAMETER LockHeld
-  The caller already holds the bt game lock for its whole run (a rig run that deploys inside it).
+  The caller already holds the game lock for its whole run (a test run that deploys inside it).
   The deploy then neither acquires nor releases it: the lock is not re-entrant.
 
 .PARAMETER LockScript
@@ -36,7 +36,7 @@
 
 .PARAMETER LockItem
   The typed item the hold is for, item:TerraformingReloaded/<id> (no default). Empty leaves -Item
-  off and the lock warns in bt-lock-warn.log.
+  off and the lock script warns.
 
 .PARAMETER NoLock
   Deploy without any game lock (a machine with no lock script).
@@ -108,7 +108,7 @@ function Invoke-Deploy {
     $itemArgs = @{}; if ($LockItem) { $itemArgs.Item = $LockItem }  # a hashtable: an array splat would pass '-Item' as a positional string
     $takeLock = -not ($LockHeld -or $NoLock)
     if ($LockHeld) {
-        Write-Host '   -LockHeld: the caller holds the bt game lock; not taking it again'
+        Write-Host '   -LockHeld: the caller holds the game lock; not taking it again'
     }
     elseif ($NoLock) {
         Write-Host '   -NoLock: deploying without the game lock'
@@ -118,7 +118,7 @@ function Invoke-Deploy {
     }
     else {
         & $gameLock acquire -Owner $LockOwner @itemArgs -ExpectedMinutes 2 | ForEach-Object { Write-Host "   $_" }
-        if ($LASTEXITCODE -ne 0) { Stop-Build 'deploy failed: could not take the bt game lock' }
+        if ($LASTEXITCODE -ne 0) { Stop-Build 'deploy failed: could not take the game lock' }
     }
     try {
         # No backup of the old install: -DeployOnly takes only a package built from HEAD with the tree unchanged
@@ -188,8 +188,29 @@ if (-not $SkipPatchCheck) {
     $check = Join-Path $root 'tools\PatchCheck\PatchCheck.csproj'
     dotnet build $check -c Release -p:GameDir="$GameDir" @revisionArgs --nologo -v quiet
     if ($LASTEXITCODE -ne 0) { throw 'Patch check failed to build.' }
-    & (Join-Path $root 'tools\PatchCheck\bin\Release\PatchCheck.exe') $GameDir (Split-Path $dll)
-    if ($LASTEXITCODE -ne 0) { throw 'Patch check failed: the game no longer matches what the mod patches. See the FAILED lines above.' }
+    # The check loads the game's BepInEx dlls by path, and the framework refuses a dll that carries a download mark
+    # (Zone.Identifier). It runs against a copy of those folders with the marks removed, with the large Managed
+    # folder linked, so the install itself is never changed.
+    $checkGame = Join-Path ([IO.Path]::GetTempPath()) ('trpatchcheck-' + [guid]::NewGuid().ToString('N'))
+    try {
+        foreach ($rel in 'BepInEx\core', 'BepInEx\plugins\StationeersLaunchPad') {
+            $copy = Join-Path $checkGame $rel
+            New-Item -ItemType Directory -Path $copy -Force | Out-Null
+            Copy-Item (Join-Path $GameDir "$rel\*.dll") $copy
+        }
+        Get-ChildItem $checkGame -Recurse -File | Unblock-File
+        New-Item -ItemType Directory -Path (Join-Path $checkGame 'rocketstation_Data') | Out-Null
+        New-Item -ItemType Junction -Path (Join-Path $checkGame 'rocketstation_Data\Managed') -Target (Join-Path $GameDir 'rocketstation_Data\Managed') | Out-Null
+        & (Join-Path $root 'tools\PatchCheck\bin\Release\PatchCheck.exe') $checkGame (Split-Path $dll)
+        $checkExit = $LASTEXITCODE
+    }
+    finally {
+        if (Test-Path $checkGame) {
+            cmd /c rmdir (Join-Path $checkGame 'rocketstation_Data\Managed') 2>$null
+            Remove-Item $checkGame -Recurse -Force
+        }
+    }
+    if ($checkExit -ne 0) { throw 'Patch check failed: the game no longer matches what the mod patches. See the FAILED lines above.' }
 }
 
 if (Test-Path $stamp) { Remove-Item $stamp -Force }
