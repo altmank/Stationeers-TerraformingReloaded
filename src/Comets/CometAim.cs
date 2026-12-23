@@ -447,6 +447,7 @@ namespace TerraformingReloaded.Comets
         public static bool IsReadout(LogicType type) =>
             type == LogicType.TargetX || type == LogicType.TargetZ || type == LogicType.DistanceKm || type == LogicType.TimeToDestination || type == LogicType.Maximum;
 
+        [HarmonyPatch(typeof(RocketPayloadBay), nameof(RocketPayloadBay.CanLogicRead))]
         private static void CanLogicReadPostfix(LogicType logicType, ref bool __result)
         {
             if (IsReadout(logicType) && Patching.Gate.CometsEnabled())
@@ -455,6 +456,7 @@ namespace TerraformingReloaded.Comets
             }
         }
 
+        [HarmonyPatch(typeof(RocketPayloadBay), nameof(RocketPayloadBay.GetLogicValue))]
         private static void GetLogicValuePostfix(RocketPayloadBay __instance, LogicType logicType, ref double __result)
         {
             if (!IsReadout(logicType) || !Patching.Gate.CometsEnabled())

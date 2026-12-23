@@ -164,6 +164,30 @@ need('Limits.PlanetFireHeatJoules' in read('src/Patching/Sidecar.cs'), 'the reco
 unity_logged = sorted(os.path.normpath(p).replace('\\', '/') for p in SOURCES if re.search(r'\bDebug\.Log\w*\(', read(p)))
 need(not unity_logged, 'the mod logs only through Log, never UnityEngine.Debug %s' % (unity_logged or ''))
 
+# Every patch is put on by hand; a [HarmonyPatch] label on a patch body only says, for whoever reads or
+# checks the sources, which game method it is for. So a label has to name what its harmony.Patch call is given.
+METHOD = r'(?:nameof\((?:[\w.]+\.)?(\w+)\)|"(\w+)")'
+given, labels = {}, {}
+for path in SOURCES:
+    text, owner = read(path), os.path.splitext(os.path.basename(path))[0]
+    for call in re.finditer(r'harmony\.Patch\((?:Need\()?(\w+)\)?,([^;]*);', text):
+        before = text[:call.start()]
+        found = re.findall(r'MethodInfo ' + call.group(1) + r' = (?:Need\()?AccessTools\.DeclaredMethod\((?:typeof\(([\w.]+)\)|(\w+)), ' + METHOD, before)
+        if not found:   # the one target a method of its own works out (PlanetCombustion.CheckShape)
+            found = re.findall(r'MethodInfo ' + call.group(1) + r' = AccessTools\.DeclaredMethod\((?:typeof\(([\w.]+)\)|(\w+)), ' + METHOD, text)
+        if not found:
+            continue
+        kind, local, named, literal = found[-1]
+        if local:
+            kind = (re.findall(r'Type ' + local + r' = typeof\(([\w.]+)\)', before) or ['?'])[-1]
+        for body in re.findall(r'nameof\(((?:\w+\.)?\w+)\)', call.group(2)):
+            given[body if '.' in body else owner + '.' + body] = kind.split('.')[-1] + '.' + (named or literal)
+    for label in re.finditer(r'\[HarmonyPatch\(typeof\((\w+)\), ' + METHOD + r'\)\]\s*(?:public|private|internal) static [\w<>.]+ (\w+)\(', text):
+        labels[owner + '.' + label.group(4)] = label.group(1) + '.' + (label.group(2) or label.group(3))
+wrong = ['%s says %s, patches %s' % (body, target, given.get(body)) for body, target in sorted(labels.items()) if given.get(body) != target]
+need(len(labels) >= 21 and not wrong, 'every patch label names the game method its patch call is given (%d labels) %s' % (len(labels), wrong or ''))
+need(not any('PatchAll(' in read(p) for p in SOURCES), 'every patch is put on by hand, never with PatchAll')
+
 # The config editor's bounds and the settings-file check are the same declaration.
 plugin = read('src/Plugin.cs')
 world_scoped = ('MaxPressureKPa', 'ExternalHeatHalfLifeMinutes', 'MaxExternalOffsetKelvin',
@@ -213,7 +237,9 @@ ignored = subprocess.run(['git', 'ls-files', '-i', '-c', '--exclude-standard'], 
 need(not ignored, 'nothing that is ignored or locally excluded is tracked %s' % (ignored or ''))
 authors = set(subprocess.run(['git', 'log', '--all', '--format=%ae%n%ce'], capture_output=True, text=True).stdout.split())
 strangers = sorted(a for a in authors if not a.endswith('@users.noreply.github.com') and a != 'noreply@github.com')
-need(not strangers, 'every commit is authored and committed with a noreply address %s' % (strangers or ''))
+# --tree looks at the files alone: five commits of the published history carry another address, and no change can mend those.
+if '--tree' not in sys.argv[1:]:
+    need(not strangers, 'every commit is authored and committed with a noreply address %s' % (strangers or ''))
 leaks = []
 for f in tracked:
     if f and os.path.isfile(f) and not f.lower().endswith(('.png', '.jpg', '.ico')):

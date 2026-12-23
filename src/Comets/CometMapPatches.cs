@@ -94,10 +94,13 @@ namespace TerraformingReloaded.Comets
             }
         }
 
+        [HarmonyPatch(typeof(SaveHelper), "AddZipFile")]
         private static void ZipPostfix(ZipOutputStream zipStream, string fileName) => CometMap.WriteZipEntry(zipStream, fileName);
 
+        [HarmonyPatch(typeof(SpaceMapNode), "Create")]
         private static void SitePostfix(SiteNodeReference saveData, SpaceMapNode __result) => CometMap.SiteRebuilt(saveData?.Id ?? 0L, __result);
 
+        [HarmonyPatch(typeof(SpaceMap), "LoadGameSave")]
         private static void LoadPostfix(SpaceMapSaveData spaceMapData) => CometMap.LoadFromSave(spaceMapData);
 
         private static void ClockPostfix()
@@ -114,6 +117,7 @@ namespace TerraformingReloaded.Comets
 
         // ---- the guard --------------------------------------------------------------------------------------
 
+        [HarmonyPatch(typeof(RocketMotherboard), "RemoveSpaceMapNode")]
         private static bool RemoveOnePrefix(SpaceMapNode node)
         {
             if (NetworkManager.IsClient || !CometMap.Holds(node))
@@ -125,6 +129,7 @@ namespace TerraformingReloaded.Comets
         }
 
         /// <summary>The game's own loop, less the sites a comet holds.</summary>
+        [HarmonyPatch(typeof(RocketMotherboard), "RemoveSpaceMapNodesOfType")]
         private static bool RemoveKindPrefix(SpaceMapNode node)
         {
             SpaceMapNode parent = node?.ParentConnection?.Parent;

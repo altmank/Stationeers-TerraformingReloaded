@@ -116,6 +116,7 @@ namespace TerraformingReloaded.Comets
 
         // ---- what a site offers -----------------------------------------------------------------------------
 
+        [HarmonyPatch(typeof(SpaceMapNode), nameof(SpaceMapNode.HasAction))]
         private static void HasActionPostfix(SpaceMapNode __instance, RocketMode mode, ref bool __result)
         {
             try
@@ -137,6 +138,7 @@ namespace TerraformingReloaded.Comets
         }
 
         /// <summary>The game's own question throws on a mode it does not know, so a comet mode is answered here first.</summary>
+        [HarmonyPatch(typeof(SpaceMapNode), nameof(SpaceMapNode.IsActionAvailable))]
         private static bool IsActionAvailablePrefix(SpaceMapNode __instance, RocketMode actionMode, ref bool __result)
         {
             if (!CometModes.IsComet(actionMode))
@@ -159,6 +161,7 @@ namespace TerraformingReloaded.Comets
         /// The action each comet mode runs, and Rig's Deploy at a site, where the game has no deploy data to
         /// make one from. Everything else is the game's own.
         /// </summary>
+        [HarmonyPatch(typeof(SpaceMapNode), nameof(SpaceMapNode.GetAction))]
         private static bool GetActionPrefix(SpaceMapNode __instance, RocketMode mode, ref RocketAction __result)
         {
             try
@@ -217,6 +220,7 @@ namespace TerraformingReloaded.Comets
         /// fuel. Either way no ice or ore is made: 0 units, and the miner's own last prefab handed back, so a
         /// stack it was part way through is kept. The miner then wears its head as the game does.
         /// </summary>
+        [HarmonyPatch(typeof(MineableDeposit), nameof(MineableDeposit.MineDeposit))]
         private static bool MineDepositPrefix(MineableDeposit __instance, ref Thing prefab, RocketMiningDrillHead drillHead, ref int __result)
         {
             RocketMiner miner = drillHead?.ParentSlot?.Parent as RocketMiner;

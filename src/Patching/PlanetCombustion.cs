@@ -188,6 +188,7 @@ namespace TerraformingReloaded.Patching
         /// Postfix on GasMixtureHelper.Create(GlobalGasMix, MatterState), on every atmosphere worker
         /// for every copy of the planet's air. One volatile read while nothing is held.
         /// </summary>
+        [HarmonyPatch(typeof(GasMixtureHelper), "Create")]
         public static void HoldBackPostfix(GlobalGasMix globalGasMix, ref GasMixture __result)
         {
             HoldBack hold = _hold;

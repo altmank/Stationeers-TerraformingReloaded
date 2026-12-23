@@ -10,6 +10,8 @@ using Assets.Scripts.GridSystem;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Serialization;
 using Cysharp.Threading.Tasks;
+using HarmonyLib;
+using World = Assets.Scripts.Objects.World;
 
 namespace TerraformingReloaded.Patching
 {
@@ -257,6 +259,7 @@ namespace TerraformingReloaded.Patching
         /// So the flag is true for exactly the reads that belong to a world being created, and false
         /// at every other moment of the session, including one world started straight after another.
         /// </summary>
+        [HarmonyPatch(typeof(World), "Initialize")]
         public static void WorldInitializePrefix(bool newWorld)
         {
             _newWorld = newWorld;
@@ -808,6 +811,7 @@ namespace TerraformingReloaded.Patching
         /// play. That world must land in the missing-file path when it loads, so only a world being
         /// played records anything.
         /// </summary>
+        [HarmonyPatch(typeof(SaveHelper), "CreateSaveDirectory")]
         public static void SaveDirectoryPostfix(bool __result, ref DirectoryInfo directoryInfo)
         {
             try
@@ -915,6 +919,7 @@ namespace TerraformingReloaded.Patching
         /// to the world being written; the file waits for <see cref="SaveOverPostfix"/>, because a save
         /// that fails leaves the other world there. Never throws: the save must not notice.
         /// </summary>
+        [HarmonyPatch(typeof(SaveHelper), "DoSave")]
         public static void SaveOverPrefix(string stationName, out SaveOver __state)
         {
             __state = null;
