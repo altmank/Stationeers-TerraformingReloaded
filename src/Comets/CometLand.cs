@@ -15,9 +15,10 @@ using UnityEngine;
 namespace TerraformingReloaded.Comets
 {
     /// <summary>
-    /// Bringing a comet down (docs/COMET-ROCKETS.md, "Bring it down", stage 6). A rocket at Entry runs Deorbit:
-    /// the burn fires for the comet its payload bay aims, at the landing the bay's aim gave that frame
-    /// (<see cref="CometAim"/>), spending the fuel that steer takes (<see cref="CelestialRules.Descend"/>). The
+    /// Bringing a comet down (docs/COMET-ROCKETS.md, "Bring it down", stage 6, "Ground fire control" and "Landing on
+    /// and off the map"). A burn commanded from a Satellite dish ends with the comet committed to coming down
+    /// (<see cref="CometFireControl"/>): it starts down at the point under it where it was committed and is carried
+    /// across the ground by the throw since, inside the landing area (<see cref="FireControl.Landing"/>). The
     /// comet leaves the map and the sky at once and falls for <see cref="CelestialTuning.EntryWindowSeconds"/>;
     /// every player is warned with the time to impact and their own distance from it, and the impact event is
     /// the console comet's own (<see cref="CometDirector"/>), timed to land at the end of the fall. At the
@@ -37,13 +38,12 @@ namespace TerraformingReloaded.Comets
         private static readonly List<LandingDelivery> Delivered = new List<LandingDelivery>();
         private static int _faults;
 
-        /// <summary>Deorbit is installed (Patcher's "comet deorbit").</summary>
+        /// <summary>Bringing a comet down is installed (part of Patcher's "comet fire control").</summary>
         public static bool Installed => _installed;
 
         /// <summary>
-        /// Patcher's "comet deorbit": nothing of its own is patched, but every part it rests on must be in: the
-        /// rocket actions (the mode, its button and its save), the comets' save, the sky body and the moment it
-        /// may leave the sky, and the bays' aim.
+        /// Part of Patcher's "comet fire control": nothing of its own is patched, but every part a landing rests on
+        /// must be in: the comets' save, the sky body and the moment it may leave the sky, and the warning's check.
         /// </summary>
         public static void Apply()
         {
@@ -52,11 +52,11 @@ namespace TerraformingReloaded.Comets
             {
                 throw new InvalidOperationException("the warning a comet's fall gives did not pass its own check: " + warning);
             }
-            if (!CometActions.Installed || !CometMap.SaveInstalled || !CometSkyBodies.Installed || !CometSkyBodies.SafePointInstalled)
+            if (!CometMap.SaveInstalled || !CometSkyBodies.Installed || !CometSkyBodies.SafePointInstalled)
             {
                 throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture,
-                    "a part a comet's deorbit needs is off: rocket actions {0}, comet save {1}, sky body {2}, sky safe point {3}",
-                    CometActions.Installed, CometMap.SaveInstalled, CometSkyBodies.Installed, CometSkyBodies.SafePointInstalled));
+                    "a part a comet's landing needs is off: comet save {0}, sky body {1}, sky safe point {2}",
+                    CometMap.SaveInstalled, CometSkyBodies.Installed, CometSkyBodies.SafePointInstalled));
             }
             _installed = true;
         }
@@ -116,49 +116,44 @@ namespace TerraformingReloaded.Comets
             return CometMap.Landings.Length > 0 || (current != null && CometEvent.Clock < current.StartClock + CometEvent.EndSeconds);
         }
 
-        // ---- the burn ------------------------------------------------------------------------------------------
+        // ---- the burn's end ------------------------------------------------------------------------------------
 
         /// <summary>
-        /// Host, main thread (the rocket's server tick, Deorbit): the burn for the comet the rocket's payload bay
-        /// aims, at the landing the bay's aim gives now. Null on success, else why not.
+        /// Host, main thread: a burn has ended at <paramref name="endClock"/> having committed the comet, standing as
+        /// <paramref name="state"/> says (its commitment point given). It lands at that point moved by the throw through
+        /// the fall, held to the landing area (<see cref="CometFireControl.LandingOf"/>), the fall starting at the burn's
+        /// end; it leaves the map and the sky, every player is warned, and the impact is the console comet's event,
+        /// coming in along the line from the commanding dish at <paramref name="dishX"/>, <paramref name="dishZ"/>.
+        /// Null on success, else why not.
         /// </summary>
-        internal static string Deorbit(Rocket rocket)
+        internal static string BringDown(MapComet comet, double endClock, double endSimulationTime, BurnState state, long dishId, double dishX, double dishY, double dishZ,
+            double startClock, string how)
         {
             if (NetworkManager.IsClient)
             {
                 return "only the host brings a comet down";
             }
+            if (comet == null || comet.State != MapCometState.Arrived)
+            {
+                return "the comet is no longer in orbit";
+            }
             if (Busy())
             {
                 return "another comet is coming down";
             }
-            CometAim.Aim? found = null;
-            List<RocketPayloadBay> bays = new List<RocketPayloadBay>(rocket?.RocketNetwork?.RocketPayloadBays ?? new List<RocketPayloadBay>());
-            bays.Sort((a, b) => a.ReferenceId.CompareTo(b.ReferenceId));
-            foreach (RocketPayloadBay bay in bays)
+            if (!state.HasCommitPoint)
             {
-                found = bay == null ? null : CometAim.ForBay(bay.ReferenceId);
-                if (found != null)
-                {
-                    break;
-                }
-            }
-            if (found == null)
-            {
-                return "no payload bay on this rocket aims a comet in the sky";
-            }
-            CometAim.Aim aim = found.Value;
-            MapComet comet = CometMap.Find(aim.CometId);
-            if (comet == null || comet.State != MapCometState.Arrived)
-            {
-                return "the comet its bay aims is no longer in orbit";
+                return "the burn has not committed it to coming down";
             }
             CelestialTuning tuning = Effective.Celestial;
             CultureInfo c = CultureInfo.InvariantCulture;
+            double half = CometFireControl.MapHalf();
+            double extent = CometFireControl.Extent(tuning);
+            GroundPoint lands = CometFireControl.LandingOf(state, tuning);
             double now = CometEvent.Clock;
 
-            Vector3 impact = CometTerrain.Ground(new Vector3((float)aim.LandX, 0f, (float)aim.LandZ), (float)aim.PadY, out string ground);
-            Vector3 travel = Travel(aim.Direction);
+            Vector3 impact = CometTerrain.Ground(new Vector3((float)lands.X, 0f, (float)lands.Z), (float)dishY, out string ground);
+            Vector3 travel = Travel(lands.X - dishX, lands.Z - dishZ, state);
             Chemistry.GasType[] gases;
             double[] moles;
             double mineralKg = 0.0;
@@ -192,33 +187,41 @@ namespace TerraformingReloaded.Comets
                 }
             }
             show = Math.Max(1.0, Math.Min(CometMap.MaxMoles, show));
-            LandingAim how = new LandingAim(rocket.ReferenceId, aim.BayId, aim.Tracked, aim.SkyX, aim.SkyZ, aim.TargetX, aim.TargetZ, aim.PadX, aim.PadZ, aim.Radius, aim.Reach,
-                aim.Steered, aim.FuelSpent, Math.Max(0.0, aim.Fuel - aim.FuelSpent), aim.Frame, aim.Clock, aim.Fuel);
+            LandingBurn record = new LandingBurn(dishId, dishX, dishZ, half, extent, state.Backward, state.Right, state.CommitX, state.CommitZ, state.CommitClock,
+                state.CommitSimulationTime, state.ThrowEast, state.ThrowNorth, state.Spent, state.FuelLeft, endClock, endSimulationTime, state.Seconds, startClock);
             CometLanding landing = new CometLanding(comet.Id, comet.Kind, gases, moles, mineralKg, airKgPerKg, show, impact.x, impact.y, impact.z, travel.x, travel.y, travel.z,
-                new System.Random().Next(), tuning.EntryWindowSeconds, now, 0.0, how);
+                new System.Random().Next(), tuning.EntryWindowSeconds, endClock, 0.0, record);
             string wrong = landing.Refusal();
             if (wrong != null)
             {
                 return "the landing would have " + wrong;
             }
-            string refused = CometMap.Deorbited(comet.Id, landing);
+            string refused = CometMap.BroughtDown(comet.Id, landing);
             if (refused != null)
             {
                 return refused;
             }
             Log.Info(string.Format(c,
-                "[TR comet land] comet {0} brought down by rocket {1} bay {2} at clock {3:R}, the aim of frame {4} (clock {5:R}): {6} | sky point ({7:R}, {8:R}) | target ({9:R}, {10:R}) | pad ({11:R}, {12:R}) disc {13:R} m | reach {14:R} m, steered {15:R} m | fuel {16:R} mol, spent {17:R}, left {18:R} | lands ({19:R}, {20:R}, {21:R}) at clock {22:R}, after {23:R} s | {24} | ground: {25}",
-                comet.Id, rocket.ReferenceId, aim.BayId, now, aim.Frame, aim.Clock, aim.Tracked ? "tracked" : "untracked", aim.SkyX, aim.SkyZ, aim.TargetX, aim.TargetZ, aim.PadX, aim.PadZ,
-                aim.Radius, aim.Reach, aim.Steered, aim.Fuel, aim.FuelSpent, how.FuelLeft, landing.ImpactX, landing.ImpactY, landing.ImpactZ, landing.ImpactClock, landing.FallSeconds,
+                "[TR comet land] comet {0} brought down by {1} at clock {2:R} (now {3:R}), the burn's end: backward {4:R} m/s, right {5:R} m/s, fuel spent {6:R} mol, {7:R} left, after {8:R} s | committed at clock {9:R} at ({10:R}, {11:R}), from dish {12} at ({13:R}, {14:R}) | thrown {15:R} m/s east, {16:R} north | map {17:R} m, landing area {18:R} m | lands ({19:R}, {20:R}, {21:R}) at clock {22:R}, after {23:R} s | {24} | ground: {25}",
+                comet.Id, how, endClock, now, state.Backward, state.Right, state.Spent, state.FuelLeft, state.Seconds, state.CommitClock, state.CommitX, state.CommitZ, dishId,
+                dishX, dishZ, state.ThrowEast, state.ThrowNorth, half, extent, landing.ImpactX, landing.ImpactY, landing.ImpactZ, landing.ImpactClock, landing.FallSeconds,
                 What(landing), ground));
             CometDirector.Land(landing);
             return null;
         }
 
-        /// <summary>The way in: outward along the comet's bearing from the pad, coming down at the console comet's angle.</summary>
-        private static Vector3 Travel(SkyVector direction)
+        /// <summary>
+        /// The way in: outward along the line from the commanding dish to the impact, coming down at the console
+        /// comet's angle. Landing on the dish itself, along the throw; with no throw either, from the point it was
+        /// committed at; else from the south.
+        /// </summary>
+        private static Vector3 Travel(double fromDishX, double fromDishZ, BurnState state)
         {
-            Vector3 flat = new Vector3((float)direction.X, 0f, (float)direction.Z);
+            Vector3 flat = new Vector3((float)fromDishX, 0f, (float)fromDishZ);
+            if (flat.sqrMagnitude < 1f)
+            {
+                flat = new Vector3((float)state.ThrowEast, 0f, (float)state.ThrowNorth);
+            }
             flat = flat.sqrMagnitude > 1e-8f ? flat.normalized : Vector3.forward;
             return (flat * Mathf.Cos(DescentDegrees * Mathf.Deg2Rad) - Vector3.up * Mathf.Sin(DescentDegrees * Mathf.Deg2Rad)).normalized;
         }

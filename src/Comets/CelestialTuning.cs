@@ -71,59 +71,67 @@ namespace TerraformingReloaded.Comets
             "OrbitInclinationDegrees", "Comet orbit tilt (degrees)", "degrees", 60.0, new Range(0.0, 180.0), "%.1f",
             "Tilt of a waiting comet's orbit to the planet's equator. The more it is tilted, the further its path across the sky moves from one orbit to the next. At 60, some of its passes go straight overhead on every world, Mimas included.");
 
-        public static readonly CelestialSetting DiscRadiusMetres = new CelestialSetting(4,
-            "DiscRadiusMetres", "Landing area radius (m)", "m", 5100.0, new Range(500.0, 20000.0), "%.0f",
-            "How far from its launch pad a comet can come down. A comet straight overhead when it is brought down lands on the pad, one on the horizon half this far out, one on the far side of the planet this far out. This is for Mars and Venus; on a world whose distant ground curves away more steeply, the area is smaller to match, so a landing is always in sight.");
+        public static readonly CelestialSetting LandingExtentMetres = new CelestialSetting(4,
+            "LandingExtentMetres", "Landing area, from the middle of the map (m)", "m", 8192.0, new Range(0.0, 8192.0), "%.0f",
+            "How far from the middle of the map, east or west and north or south, a comet brought down may land: the map, and a band past its edge where nothing is built. A comet thrown further comes down on this edge. 8,192 m is where the game's own world ends: past it the game deletes everything when a world is loaded. Never less than the map itself.");
 
-        public static readonly CelestialSetting CorrectionMetresPerDeltaV = new CelestialSetting(5,
-            "CorrectionMetresPerDeltaV", "Steering per m/s of spare fuel (m)", "m per m/s", 25.0, new Range(0.0, 1000.0), "%.1f",
-            "How far a comet's spare fuel can move where it lands, in metres for each metre a second of speed that fuel can still give it. 25 is how far a burn spread over the whole fall moves it sideways.");
-
-        public static readonly CelestialSetting EntryWindowSeconds = new CelestialSetting(6,
+        public static readonly CelestialSetting EntryWindowSeconds = new CelestialSetting(5,
             "EntryWindowSeconds", "Fall to the ground (s)", "s", 50.0, new Range(1.0, 600.0), "%.0f",
-            "Seconds a comet takes from orbit to the ground, which is as long as its engines can steer it, so few engines on a heavy comet steer it little however much fuel it has. 50 is how long a rocket takes to fall to Mars from the game's usual re-entry height.");
+            "Seconds a comet takes from orbit to the ground once its burn has brought it down. Every player is warned as it starts to fall. Every metre a second the engines give once the comet is coming down carries it this many metres further across the ground. 50 is how long a rocket takes to fall to Mars from the game's usual re-entry height.");
 
-        public static readonly CelestialSetting GroundZeroMetresAt1e6 = new CelestialSetting(7,
+        public static readonly CelestialSetting CometLinkWatts = new CelestialSetting(6,
+            "CometLinkWatts", "Watts a comet's engines need from a dish (W)", "W", 180.0, new Range(1.0, 100000.0), "%.0f",
+            "A comet in orbit runs its engines only while a Satellite Dish holds a link with it: the watts the dish puts on the comet, its setting times how well it is pointed, must be at least this. At 180 W a Small dish at its full 200 W must point within 5 degrees of the comet, as close as a Ground Telescope must to see it. A Medium dish at full power holds the link from about 74 degrees off and a Large one from almost anywhere in the sky, but a dish draws its whole setting while it runs a comet's engines.");
+
+        public static readonly CelestialSetting OrbitSpeed = new CelestialSetting(7,
+            "OrbitSpeed", "Comet orbit speed (m/s)", "m/s", 400.0, new Range(1.0, 100000.0), "%.1f",
+            "A comet's speed in its orbit. Until a burn has brought the comet down, a push to the side of its path only adds to this speed and brings it no nearer coming down. 400 m/s is the speed the game gives a rocket coming down from orbit to its pad.");
+
+        public static readonly CelestialSetting DeorbitDeltaV = new CelestialSetting(8,
+            "DeorbitDeltaV", "Speed a burn must take off to bring a comet down (m/s)", "m/s", 108.5, new Range(0.1, 100000.0), "%.1f",
+            "How much speed a burn pushing back along a comet's path has to take off before the comet is coming down. A burn that only just does drops it onto the ground under it; whatever the engines give after that throws it across the ground. 108.5 m/s is what an orbit as high as Phobos's above Mars needs.");
+
+        public static readonly CelestialSetting GroundZeroMetresAt1e6 = new CelestialSetting(9,
             "GroundZeroMetresAt1e6", "Ground zero at 1,000,000 mol (m)", "m", 186.0, new Range(0.0, 5000.0), "%.0f",
             "Radius in which a comet of a million moles destroys every structure and kills anyone there. A bigger comet reaches further by the cube root of its size: twice as far for eight times the gas. 186 is where the pressure wave of such a comet is past what the strongest wall can take.");
 
-        public static readonly CelestialSetting FireballHeatFactor = new CelestialSetting(8,
+        public static readonly CelestialSetting FireballHeatFactor = new CelestialSetting(10,
             "FireballHeatFactor", "Fireball heat (x the fireball)", "x", 1.0, new Range(0.1, 5.0), "%.2f",
             "How far the fireball's heat reaches, as a multiple of the fireball the comet's size draws: structures facing the outside and players outdoors inside it are burned. At 1 the heat reaches exactly as far as the fireball is drawn. Above 1 the fireball is drawn as far as its heat reaches.");
 
-        public static readonly CelestialSetting DebrisRadiusFactor = new CelestialSetting(9,
+        public static readonly CelestialSetting DebrisRadiusFactor = new CelestialSetting(11,
             "DebrisRadiusFactor", "Falling rocks (x ground zero)", "x", 7.07, new Range(1.0, 50.0), "%.2f",
             "How far falling rocks can hit structures and players, as a multiple of ground zero. 7.07 is where the pressure wave breaks ordinary windows.");
 
-        public static readonly CelestialSetting MaxDamagingRocks = new CelestialSetting(10,
+        public static readonly CelestialSetting MaxDamagingRocks = new CelestialSetting(12,
             "MaxDamagingRocks", "Most rocks that hit, per comet", "", 40.0, new Range(0.0, 500.0), "%.0f",
             "Most falling rocks per comet that hit a structure or a player, each a small explosion. Every rock that hits is one of the burning pieces the show draws falling, about 80 of them; the rest, and any over open ground, are only seen.");
 
-        public static readonly CelestialSetting GasArrivingShare = new CelestialSetting(11,
+        public static readonly CelestialSetting GasArrivingShare = new CelestialSetting(13,
             "GasArrivingShare", "Gas that reaches the planet (share)", "", 0.7, new Range(0.0, 1.0), "%.2f",
             "Share of an ice comet's gas, what is left of it after its flight, that reaches the planet's air when it lands. The rest burns up on the way down.");
 
-        public static readonly CelestialSetting MineralRemovalPerKg = new CelestialSetting(12,
+        public static readonly CelestialSetting MineralRemovalPerKg = new CelestialSetting(14,
             "MineralRemovalPerKg", "Air a mineral comet removes (kg per kg)", "kg per kg", 0.7, new Range(0.0, 100.0), "%.2f",
             "Kilograms of the planet's air a mineral comet blasts away for every kilogram it weighs. At 0.7 it takes away as much air as an ice comet of the same weight brings.");
 
-        public static readonly CelestialSetting CometMassScale = new CelestialSetting(13,
+        public static readonly CelestialSetting CometMassScale = new CelestialSetting(15,
             "CometMassScale", "Comet weight (share of what was cut)", "", 0.39, new Range(0.0, 10.0), "%.2f",
             "How much a comet weighs in flight, as a share of what the ice or ore cut from its site weighs. The extra gas the comet size setting gives weighs nothing, so a comet cut the same way weighs the same on every planet size. At 0.39 the heaviest comet a Mars map can make needs no more time spent flying its fuel up to it in a big fuel rocket than cutting it took with one drill.");
 
-        public static readonly CelestialSetting MineralKgPerUnit = new CelestialSetting(14,
+        public static readonly CelestialSetting MineralKgPerUnit = new CelestialSetting(16,
             "MineralKgPerUnit", "Mineral comet weight per unit of ore (kg)", "kg", 2.592, new Range(0.001, 100.0), "%.3f",
             "What one unit of ore cut into a mineral comet weighs before the comet weight share above. 2.592 kg is a unit of water ice by the game's own figures, 24 mol at 108 g/mol, so a mineral comet weighs what a water ice comet cut the same way does.");
 
-        public static readonly CelestialSetting FuelLitresPerSecond = new CelestialSetting(15,
+        public static readonly CelestialSetting FuelLitresPerSecond = new CelestialSetting(17,
             "FuelLitresPerSecond", "Fuel into a comet (litres a second)", "L/s", 200.0, new Range(1.0, 100000.0), "%.0f",
             "How fast the Fuel action moves fuel from the rocket's tanks and pipes into a comet: each second, the 2:1 methane and oxygen held in this many litres of those stores. 200 is what a Turbo Volume Pump moves, 100 litres every half-second tick.");
 
         /// <summary>Every setting, in the order the config editor shows them; each one's place is its <see cref="CelestialSetting.Index"/>.</summary>
         public static readonly CelestialSetting[] All =
         {
-            CutSharePerCycle, CometSizeMultiplier, OrbitSeconds, OrbitInclinationDegrees, DiscRadiusMetres,
-            CorrectionMetresPerDeltaV, EntryWindowSeconds, GroundZeroMetresAt1e6, FireballHeatFactor,
+            CutSharePerCycle, CometSizeMultiplier, OrbitSeconds, OrbitInclinationDegrees, LandingExtentMetres,
+            EntryWindowSeconds, CometLinkWatts, OrbitSpeed, DeorbitDeltaV, GroundZeroMetresAt1e6, FireballHeatFactor,
             DebrisRadiusFactor, MaxDamagingRocks, GasArrivingShare, MineralRemovalPerKg,
             CometMassScale, MineralKgPerUnit, FuelLitresPerSecond,
         };
@@ -204,9 +212,11 @@ namespace TerraformingReloaded.Comets
         public double SizeMultiplierAt(double planetSize) => CelestialRules.Shipped.SizeMultiplier(CometSizeMultiplier, planetSize);
         public double OrbitSeconds => this[CelestialSettings.OrbitSeconds];
         public double OrbitInclinationDegrees => this[CelestialSettings.OrbitInclinationDegrees];
-        public double DiscRadiusMetres => this[CelestialSettings.DiscRadiusMetres];
-        public double CorrectionMetresPerDeltaV => this[CelestialSettings.CorrectionMetresPerDeltaV];
+        public double LandingExtentMetres => this[CelestialSettings.LandingExtentMetres];
         public double EntryWindowSeconds => this[CelestialSettings.EntryWindowSeconds];
+        public double CometLinkWatts => this[CelestialSettings.CometLinkWatts];
+        public double OrbitSpeed => this[CelestialSettings.OrbitSpeed];
+        public double DeorbitDeltaV => this[CelestialSettings.DeorbitDeltaV];
         public double GroundZeroMetresAt1e6 => this[CelestialSettings.GroundZeroMetresAt1e6];
         public double FireballHeatFactor => this[CelestialSettings.FireballHeatFactor];
         public double DebrisRadiusFactor => this[CelestialSettings.DebrisRadiusFactor];
@@ -216,9 +226,5 @@ namespace TerraformingReloaded.Comets
         public double CometMassScale => this[CelestialSettings.CometMassScale];
         public double MineralKgPerUnit => this[CelestialSettings.MineralKgPerUnit];
         public double FuelLitresPerSecond => this[CelestialSettings.FuelLitresPerSecond];
-
-        /// <summary>The landing disc in force on a world of this curvature and planet size (CelestialRules.DiscRadiusAt).</summary>
-        public double DiscRadiusAt(double curvature, double planetSize) =>
-            CelestialRules.Shipped.DiscRadiusAt(DiscRadiusMetres, curvature, CometSizeMultiplier, planetSize, this);
     }
 }

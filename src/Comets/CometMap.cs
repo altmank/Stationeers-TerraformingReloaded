@@ -35,7 +35,7 @@ namespace TerraformingReloaded.Comets
         public const string SaveEntryName = "tr-comets.xml";
 
         /// <summary>The comets entry this build writes; it reads this and every earlier one (MapComet.FromRecord).</summary>
-        public const int SaveVersion = 3;
+        public const int SaveVersion = 5;
 
         /// <summary>The least real time between two sends of the list while an action keeps changing a comet.</summary>
         private const double ChangeSendSeconds = 2.0;
@@ -48,6 +48,8 @@ namespace TerraformingReloaded.Comets
         private static readonly object Changes = new object();
         private static volatile MapComet[] _comets = new MapComet[0];
         private static volatile CometLanding[] _landings = new CometLanding[0];
+        private static volatile CometBurn[] _burns = new CometBurn[0];
+        private static volatile FireLink[] _links = new FireLink[0];
         private static volatile bool _saveInstalled;
         private static volatile byte[] _saveBytes;
         private static int _faults;
@@ -80,6 +82,25 @@ namespace TerraformingReloaded.Comets
         /// <summary>Every comet brought down and still falling (CometLand), one consistent list. The host's, or what it last sent.</summary>
         internal static CometLanding[] Landings => _landings;
 
+        /// <summary>Every burn under way (CometFireControl), one consistent list. The host's, or what it last sent.</summary>
+        internal static CometBurn[] Burns => _burns;
+
+        /// <summary>Every dish holding a link with a parked comet, as the host last found them.</summary>
+        internal static FireLink[] Links => _links;
+
+        /// <summary>The burn under way on this comet, or null.</summary>
+        internal static CometBurn BurnOf(int cometId)
+        {
+            foreach (CometBurn burn in _burns)
+            {
+                if (burn.CometId == cometId)
+                {
+                    return burn;
+                }
+            }
+            return null;
+        }
+
         /// <summary>The save and load of comets is installed (Patcher's "comet map save"). Without it no comet is made.</summary>
         public static bool SaveInstalled => _saveInstalled;
 
@@ -94,6 +115,8 @@ namespace TerraformingReloaded.Comets
             {
                 _comets = new MapComet[0];
                 _landings = new CometLanding[0];
+                _burns = new CometBurn[0];
+                _links = new FireLink[0];
                 _highestId = 0;
                 _saveBytes = null;
                 _savedNodes = null;
@@ -101,7 +124,7 @@ namespace TerraformingReloaded.Comets
                 _pendingModes = new List<CometRocketRecord>();
                 _changed = false;
             }
-            CometAim.WorldStart();
+            CometFireControl.WorldStart();
             CometLand.WorldStart();
         }
 
@@ -697,10 +720,10 @@ namespace TerraformingReloaded.Comets
         }
 
         /// <summary>
-        /// Host, main thread: a parked comet's burn has fired. It leaves the map and becomes a fall, in one
+        /// Host, main thread: a parked comet's burn has ended, bringing it down. It leaves the map and becomes a fall, in one
         /// change; everyone is told at once. Null on success, else why not.
         /// </summary>
-        internal static string Deorbited(int id, CometLanding landing)
+        internal static string BroughtDown(int id, CometLanding landing)
         {
             lock (Changes)
             {
@@ -720,10 +743,82 @@ namespace TerraformingReloaded.Comets
                 Array.Copy(_landings, landings, _landings.Length);
                 landings[_landings.Length] = landing;
                 _landings = landings;
+                _burns = Array.FindAll(_burns, b => b.CometId != id);
                 Publish(Array.FindAll(_comets, c => c.Id != id));
             }
             CometNet.BroadcastMap();
             return null;
+        }
+
+        /// <summary>Host, main thread: a burn starts on a parked comet with none. Null on success, else why not; everyone is told at once.</summary>
+        internal static string BurnStarted(CometBurn burn)
+        {
+            lock (Changes)
+            {
+                MapComet comet = Find(burn.CometId);
+                if (comet == null || comet.State != MapCometState.Arrived || BurnOf(burn.CometId) != null)
+                {
+                    return "the comet is not parked, or already burning";
+                }
+                CometBurn[] burns = new CometBurn[_burns.Length + 1];
+                Array.Copy(_burns, burns, _burns.Length);
+                burns[_burns.Length] = burn;
+                _burns = burns;
+            }
+            CometNet.BroadcastMap();
+            return null;
+        }
+
+        /// <summary>Host, main thread: a burn's new segment, or the same burn back on or off the clock; everyone is told at once.</summary>
+        internal static void BurnChanged(CometBurn burn)
+        {
+            lock (Changes)
+            {
+                CometBurn[] burns = (CometBurn[])_burns.Clone();
+                for (int i = 0; i < burns.Length; i++)
+                {
+                    if (burns[i].CometId == burn.CometId)
+                    {
+                        burns[i] = burn;
+                    }
+                }
+                _burns = burns;
+            }
+            CometNet.BroadcastMap();
+        }
+
+        /// <summary>
+        /// Host, main thread: a burn ended short of bringing its comet down. The comet stays parked with what it burnt
+        /// gone, and nothing else of the burn is kept; everyone is told at once.
+        /// </summary>
+        internal static void BurnEnded(int cometId, double spent)
+        {
+            lock (Changes)
+            {
+                MapComet comet = Find(cometId);
+                if (comet != null && comet.State == MapCometState.Arrived)
+                {
+                    Publish(Replace(_comets, comet.SpentAtEntry(spent)));
+                }
+                _burns = Array.FindAll(_burns, b => b.CometId != cometId);
+            }
+            CometNet.BroadcastMap();
+        }
+
+        /// <summary>Host, main thread: the dishes holding a link this frame. A change goes out with the next send.</summary>
+        internal static void SetLinks(FireLink[] links)
+        {
+            FireLink[] was = _links;
+            bool same = was.Length == links.Length;
+            for (int i = 0; same && i < links.Length; i++)
+            {
+                same = was[i].SameAs(links[i]);
+            }
+            if (!same)
+            {
+                _links = links;
+                _changed = true;
+            }
         }
 
         /// <summary>Host, main thread: the fall is over and the comet gone; everyone is told at once.</summary>
@@ -738,7 +833,7 @@ namespace TerraformingReloaded.Comets
 
         private static void Changed() => _changed = true;
 
-        /// <summary>Something sent with the list changed (a payload bay's target, CometAim): the list goes out with the next send.</summary>
+        /// <summary>Something sent with the list changed: the list goes out with the next send.</summary>
         internal static void MarkChanged() => _changed = true;
 
         /// <summary>
@@ -812,41 +907,57 @@ namespace TerraformingReloaded.Comets
                         Log.Info(string.Format(CultureInfo.InvariantCulture, "[TR comet land] comet {0} stops at clock {1:R}, {2:R} s into its fall: comets are off for this world", landings[i].CometId, now, landings[i].MarkFallen));
                     }
                 }
+                CometBurn[] burns = (CometBurn[])_burns.Clone();
+                for (int i = 0; i < burns.Length; i++)
+                {
+                    if (burns[i].OnClock)
+                    {
+                        burns[i] = burns[i].OffClock(now);
+                        stopped = true;
+                        Log.Info(string.Format(CultureInfo.InvariantCulture, "[TR comet fire] comet {0}'s burn stops at clock {1:R}, {2:R} s into its segment: comets are off for this world", burns[i].CometId, now, burns[i].MarkSeconds));
+                    }
+                }
                 if (stopped)
                 {
                     Publish(list);
                     _landings = landings;
+                    _burns = burns;
                 }
+                _links = new FireLink[0];
             }
             if (CometDirector.Current != null && CometDirector.CallOff())
             {
                 Log.Info("[TR comet] the comet event in force was called off: comets are off for this world");
             }
-            List<CometRocketRecord> pending = null;
             foreach (Rocket rocket in Rocket.AllRockets)
             {
-                if (rocket == null || !CometModes.IsComet(rocket.RocketMode))
-                {
-                    continue;
-                }
-                string action = rocket.RocketMode == CometModes.Deorbit ? null : CometModes.Name(rocket.RocketMode);
-                if (action != null && !_pendingModes.Exists(r => r.Id == rocket.ReferenceId))
-                {
-                    pending = pending ?? new List<CometRocketRecord>(_pendingModes);
-                    pending.Add(new CometRocketRecord { Id = rocket.ReferenceId, Action = action, StoppedByTheSwitch = true });
-                }
-                rocket.RocketMode = RocketMode.None;
-                Log.Info("[TR comet actions] rocket " + rocket.ReferenceId + " stopped " + (action ?? "Deorbit") + ": comets are off for this world" + (action == null ? "" : "; it goes back to it when they are on"));
-            }
-            if (pending != null)
-            {
-                _pendingModes = pending;
-                _pendingFrames = 0;
+                StandDownRocket(rocket);
             }
             if (stopped)
             {
                 CometNet.BroadcastMap();
             }
+        }
+
+        /// <summary>
+        /// Host, main thread, comets off: a rocket running a comet action goes idle, the game's own idle, with its
+        /// action kept, saved with the world, and taken up again when comets are on (RestoreRocketModes). From the
+        /// frame's stand-down, and from a comet action's own Evaluate when the server tick reaches it first.
+        /// </summary>
+        internal static void StandDownRocket(Rocket rocket)
+        {
+            if (rocket == null || !CometModes.IsComet(rocket.RocketMode))
+            {
+                return;
+            }
+            string action = CometModes.Name(rocket.RocketMode);
+            if (action != null && !_pendingModes.Exists(r => r.Id == rocket.ReferenceId))
+            {
+                _pendingModes = new List<CometRocketRecord>(_pendingModes) { new CometRocketRecord { Id = rocket.ReferenceId, Action = action, StoppedByTheSwitch = true } };
+                _pendingFrames = 0;
+            }
+            rocket.RocketMode = RocketMode.None;
+            Log.Info("[TR comet actions] rocket " + rocket.ReferenceId + " stopped " + action + ": comets are off for this world; it goes back to it when they are on");
         }
 
         // ---- every frame -----------------------------------------------------------------------------
@@ -1019,6 +1130,13 @@ namespace TerraformingReloaded.Comets
                     comet.Fuel, comet.TotalMoles, comet.CometKg, comet.Engines, double.NaN, comet);
             }
             RoutePosition position = comet.At(now);
+            double fuelLeft = position.FuelLeft;
+            if (comet.State == MapCometState.Arrived)
+            {
+                // At Entry: what its flight left, less what its burns there have spent.
+                CometBurn burn = BurnOf(comet.Id);
+                fuelLeft = burn == null ? comet.FuelAtEntry : burn.At(comet, now, Effective.Celestial.OrbitSpeed, Effective.Celestial.DeorbitDeltaV).FuelLeft;
+            }
             int hop = Math.Max(0, Math.Min(comet.Hops.Length - 1, position.Stop.Hop));
             long from = RouteNode(comet, hop)?.ReferenceId ?? comet.Route[hop];
             long to = RouteNode(comet, hop + 1)?.ReferenceId ?? comet.Route[hop + 1];
@@ -1026,7 +1144,7 @@ namespace TerraformingReloaded.Comets
             double route = comet.RouteDeltaV;
             Flight whole = comet.WholeFlight;
             return new CometView(comet.Id, comet.State, atNode, hop, comet.Hops.Length, from, to, position.Stop.Progress,
-                route > 0.0 ? position.DeltaV / route : 0.0, route, position.BurnSeconds, whole.Seconds, whole.Arrives, position.FuelLeft,
+                route > 0.0 ? position.DeltaV / route : 0.0, route, position.BurnSeconds, whole.Seconds, whole.Arrives, fuelLeft,
                 comet.TotalMoles, comet.CometKg, comet.Engines, comet.StartClock, comet);
         }
 
@@ -1046,13 +1164,16 @@ namespace TerraformingReloaded.Comets
         /// 1: 0.18.0. 2: each comet's kind, ore and Cut cycles after its state (0.19.0). 3: then the target of
         /// every payload bay at Entry, which the game neither saves nor sends (0.20.0). 4: a bay's target may be
         /// NaN, a bay that aims untracked, and after the targets every comet brought down and still falling
-        /// (0.21.0 on).
+        /// (0.21.0). 5: each comet's fuel spent at Entry after its hops; every dish holding a link where the bays'
+        /// targets were; after the falls, every burn under way (0.23.0). 6: a link carries where its dish stands, a burn
+        /// its compass bearing, the dish it is laid on the map from, the comet's track, whether it is committed and where,
+        /// and the throw since (0.24.0 on).
         /// </summary>
-        private const byte WireLayout = 4;
+        private const byte WireLayout = 6;
 
-        private const int MaxTargets = 4096;
+        private const int MaxLinks = 4096;
 
-        /// <summary>The whole list, the payload bays' targets and the falling comets, for the instant message and the planet sync.</summary>
+        /// <summary>The whole list, the dishes' links, the falling comets and the burns, for the instant message and the planet sync.</summary>
         internal static void Write(RocketBinaryWriter writer, MapComet[] comets)
         {
             writer.WriteByte(WireLayout);
@@ -1061,13 +1182,11 @@ namespace TerraformingReloaded.Comets
             {
                 comet.Write(writer);
             }
-            CometAim.Target[] targets = CometAim.Targets;
-            writer.WriteInt32(targets.Length);
-            foreach (CometAim.Target target in targets)
+            FireLink[] links = _links;
+            writer.WriteInt32(links.Length);
+            foreach (FireLink link in links)
             {
-                writer.WriteInt64(target.BayId);
-                writer.WriteSingle(target.X);
-                writer.WriteSingle(target.Z);
+                link.Write(writer);
             }
             CometLanding[] landings = _landings;
             writer.WriteInt32(landings.Length);
@@ -1075,13 +1194,20 @@ namespace TerraformingReloaded.Comets
             {
                 landing.Write(writer);
             }
+            CometBurn[] burns = _burns;
+            writer.WriteInt32(burns.Length);
+            foreach (CometBurn burn in burns)
+            {
+                burn.Write(writer);
+            }
         }
 
-        /// <summary>The host's list, its payload bays' targets and its falling comets; null when it is not one this build can read, which the caller ignores.</summary>
-        internal static MapComet[] Read(RocketBinaryReader reader, out CometAim.Target[] targets, out CometLanding[] landings)
+        /// <summary>The host's list, its dishes' links, its falling comets and its burns; null when it is not one this build can read, which the caller ignores.</summary>
+        internal static MapComet[] Read(RocketBinaryReader reader, out FireLink[] links, out CometLanding[] landings, out CometBurn[] burns)
         {
-            targets = null;
+            links = null;
             landings = null;
+            burns = null;
             if (reader.ReadByte() != WireLayout)
             {
                 return null;
@@ -1096,23 +1222,15 @@ namespace TerraformingReloaded.Comets
             {
                 comets[i] = MapComet.Read(reader);
             }
-            int aimed = reader.ReadInt32();
-            if (aimed < 0 || aimed > MaxTargets)
+            int linked = reader.ReadInt32();
+            if (linked < 0 || linked > MaxLinks)
             {
-                throw new InvalidOperationException("the host's comet map claims " + aimed + " payload bays aiming");
+                throw new InvalidOperationException("the host's comet map claims " + linked + " dishes holding a link");
             }
-            CometAim.Target[] read = new CometAim.Target[aimed];
-            for (int i = 0; i < aimed; i++)
+            FireLink[] read = new FireLink[linked];
+            for (int i = 0; i < linked; i++)
             {
-                long bay = reader.ReadInt64();
-                float x = reader.ReadSingle();
-                float z = reader.ReadSingle();
-                // NaN is a bay aiming untracked; nothing else that is not a point on the ground is sent.
-                if (float.IsInfinity(x) || float.IsInfinity(z) || float.IsNaN(x) != float.IsNaN(z))
-                {
-                    throw new InvalidOperationException("the host sent payload bay " + bay + " aiming at a point that is not on the ground");
-                }
-                read[i] = new CometAim.Target(bay, x, z);
+                read[i] = FireLink.Read(reader);
             }
             int falling = reader.ReadInt32();
             if (falling < 0 || falling > MaxComets)
@@ -1124,13 +1242,24 @@ namespace TerraformingReloaded.Comets
             {
                 down[i] = CometLanding.Read(reader);
             }
-            targets = read;
+            int burning = reader.ReadInt32();
+            if (burning < 0 || burning > MaxComets)
+            {
+                throw new InvalidOperationException("the host's comet map claims " + burning + " comets burning");
+            }
+            CometBurn[] lit = new CometBurn[burning];
+            for (int i = 0; i < burning; i++)
+            {
+                lit[i] = CometBurn.Read(reader);
+            }
+            links = read;
             landings = down;
+            burns = lit;
             return comets;
         }
 
-        /// <summary>Client: the host's comets, its payload bays' targets and its falling comets, from either route. The host's list is the list.</summary>
-        internal static void FromHost(MapComet[] comets, CometAim.Target[] targets, CometLanding[] landings)
+        /// <summary>Client: the host's comets, its dishes' links, its falling comets and its burns, from either route. The host's list is the list.</summary>
+        internal static void FromHost(MapComet[] comets, FireLink[] links, CometLanding[] landings, CometBurn[] burns)
         {
             if (comets == null || !NetworkManager.IsClient)
             {
@@ -1140,8 +1269,9 @@ namespace TerraformingReloaded.Comets
             {
                 Publish(comets);
                 _landings = landings ?? new CometLanding[0];
+                _burns = burns ?? new CometBurn[0];
+                _links = links ?? new FireLink[0];
             }
-            CometAim.FromHost(targets);
         }
 
         // ---- the save -------------------------------------------------------------------------------------
@@ -1161,11 +1291,9 @@ namespace TerraformingReloaded.Comets
             }
             CometSaveFile file = new CometSaveFile();
             // The game's own entry for each of these rockets was written None (CometActionPatches.RocketSaveDataPostfix).
-            // Deorbit is a burn of one moment, aimed by a target the game does not keep: a save between the order
-            // and the burn keeps neither, and the rocket loads idle.
             foreach (Rocket rocket in Rocket.AllRockets)
             {
-                string action = rocket == null || rocket.RocketMode == CometModes.Deorbit ? null : CometModes.Name(rocket.RocketMode);
+                string action = rocket == null ? null : CometModes.Name(rocket.RocketMode);
                 if (action != null)
                 {
                     file.Rockets.Add(new CometRocketRecord { Id = rocket.ReferenceId, Action = action });
@@ -1182,7 +1310,9 @@ namespace TerraformingReloaded.Comets
                 }
             }
             CometLanding[] landings = _landings;
-            if (comets.Length == 0 && file.Rockets.Count == 0 && landings.Length == 0)
+            CometBurn[] burns = _burns;
+            file.Dishes.AddRange(CometFireControl.OrdersForSave());
+            if (comets.Length == 0 && file.Rockets.Count == 0 && landings.Length == 0 && burns.Length == 0 && file.Dishes.Count == 0)
             {
                 return;
             }
@@ -1196,6 +1326,15 @@ namespace TerraformingReloaded.Comets
             {
                 file.Landings.Add(landing.ToRecord(now));
                 Log.Info("[TR comet land] saved " + landing.Describe(now));
+            }
+            foreach (CometBurn burn in burns)
+            {
+                file.Burns.Add(burn.ToRecord(now));
+                Log.Info("[TR comet fire] saved " + burn.Describe(now));
+            }
+            foreach (CometDishRecord dish in file.Dishes)
+            {
+                Log.Info("[TR comet fire] saved dish " + dish.Id + "'s order: throttle " + dish.Throttle + ", orientation " + dish.Orientation);
             }
             using (MemoryStream bytes = new MemoryStream())
             {
@@ -1236,6 +1375,8 @@ namespace TerraformingReloaded.Comets
         {
             List<MapComet> loaded = new List<MapComet>();
             List<CometLanding> falling = new List<CometLanding>();
+            List<CometBurn> burning = new List<CometBurn>();
+            List<CometDishRecord> dishes = new List<CometDishRecord>();
             Dictionary<long, SpaceMapNode> saved = SavedNodes(map);
             RebuiltSites.Clear();
             List<CometRocketRecord> modes = new List<CometRocketRecord>();
@@ -1297,6 +1438,25 @@ namespace TerraformingReloaded.Comets
                     falling.Add(landing);
                     Log.Info("[TR comet land] loaded " + landing.Describe(0.0));
                 }
+                foreach (CometBurnRecord record in file.Burns ?? new List<CometBurnRecord>())
+                {
+                    CometBurn burn = CometBurn.FromRecord(record, out string refused);
+                    MapComet comet = burn == null ? null : loaded.Find(c => c.Id == burn.CometId);
+                    if (burn == null || comet == null || comet.State != MapCometState.Arrived || burning.Exists(b => b.CometId == burn.CometId))
+                    {
+                        Log.Warn("[TR comet fire] The burn of comet " + record?.Comet + " in this save was not loaded: it has " + (refused ?? "no comet parked to burn") + ".");
+                        continue;
+                    }
+                    burning.Add(burn);
+                    Log.Info("[TR comet fire] loaded " + burn.Describe(0.0));
+                }
+                foreach (CometDishRecord record in file.Dishes ?? new List<CometDishRecord>())
+                {
+                    if (record != null)
+                    {
+                        dishes.Add(record);
+                    }
+                }
             }
             catch (Exception e)
             {
@@ -1304,6 +1464,8 @@ namespace TerraformingReloaded.Comets
                 loaded.Clear();
                 modes.Clear();
                 falling.Clear();
+                burning.Clear();
+                dishes.Clear();
             }
             finally
             {
@@ -1311,10 +1473,13 @@ namespace TerraformingReloaded.Comets
                 {
                     Publish(loaded.ToArray());
                     _landings = falling.ToArray();
+                    _burns = burning.ToArray();
+                    _links = new FireLink[0];
                     _savedNodes = loaded.Count > 0 ? saved : null;
                     _pendingModes = modes;
                     _pendingFrames = 0;
                 }
+                CometFireControl.OrdersFromSave(dishes);
             }
             if (loaded.Count > 0 || falling.Count > 0)
             {
@@ -1501,11 +1666,11 @@ namespace TerraformingReloaded.Comets
                     comet.Id, comet.State, Identity(SpaceMapNode.Get(comet.SiteId)), comet.Fuel, comet.TotalMoles, comet.CometKg, comet.Engines, comet.Kind, comet.OreUnits, comet.Cycles);
             }
             RoutePosition position = comet.At(now);
-            return string.Format(c, "comet {0} {1} | flown {2:R} | hop {3} | progress {4:R} | fuel {5:R} | mol {6:R} | kg {7:R} | engines {8} | node {9} | kind {10} | ore {11:R} | cycles {12}",
+            return string.Format(c, "comet {0} {1} | flown {2:R} | hop {3} | progress {4:R} | fuel {5:R} | mol {6:R} | kg {7:R} | engines {8} | node {9} | kind {10} | ore {11:R} | cycles {12} | spent at Entry {13:R}",
                 comet.Id, comet.State, comet.State == MapCometState.Flying ? comet.FlownAt(now) : position.BurnSeconds, position.Stop.Hop, position.Stop.Progress,
                 position.FuelLeft, comet.TotalMoles, comet.CometKg, comet.Engines,
                 Identity(position.Arrived ? SpaceMap.Current?.EntryNode : RouteNode(comet, position.Stop.Hop)),
-                comet.Kind, comet.OreUnits, comet.Cycles);
+                comet.Kind, comet.OreUnits, comet.Cycles, comet.EntrySpent);
         }
 
         /// <summary>
@@ -1527,14 +1692,18 @@ namespace TerraformingReloaded.Comets
             MapComet stranded = new MapComet(3, MapCometState.Flying, CometKind.Ice, gases, moles, 0.0, 3, 5433.3332, 2, 1234.5678, 0.016, 42L, route, hops, start, 0.0);
             stranded = stranded.Settled(stranded.At(1e9).Arrived);
             MapComet mineral = new MapComet(4, MapCometState.Waiting, CometKind.Mineral, null, null, 1234.5 / 7.0, 999, 2.592 / 3.0, 1, 0.1 + 0.7, 0.016, 42L, null, null, double.NaN, 0.0);
-            MapComet[] before = { waiting, flying, stranded, mineral };
+            // Parked at Entry, with fuel a burn too short to bring it down spent there.
+            MapComet parked = new MapComet(8, MapCometState.Flying, CometKind.Ice, gases, moles, 0.0, 0, 18765.4321, 2, 30000.0 / 7.0, 0.016, 42L, route, hops, start, 0.0);
+            parked = parked.Settled(true).SpentAtEntry(123.456 / 7.0);
+            MapComet[] before = { waiting, flying, stranded, mineral, parked };
             CometSaveFile file = new CometSaveFile();
             foreach (MapComet comet in before)
             {
                 file.Comets.Add(comet.ToRecord(saved));
             }
-            // Two falls, an ice comet tracked and a mineral comet untracked, each part way down at the save.
-            LandingAim aimed = new LandingAim(77L, 88L, true, 1234.5678, -987.654321, 1300.1, -1000.0 / 3.0, 10.0, 20.0, 5100.0, 2124.25, 0.1 + 0.2, 1801.3441234, 98.7654321, 5, start, 1900.0);
+            // Two falls, an ice comet brought down by a dish's burn and a mineral comet by the staging verb, each part way down at the save.
+            LandingBurn aimed = new LandingBurn(77L, 10.0, 20.0, 2048.0, 8192.0, 1234.5678 / 7.0, -98.7654321, -310.25 / 3.0, 1999.5, start - 12.5, 4500.125, 61.0 / 3.0, -7.0 / 9.0,
+                1801.3441234, 0.1 + 0.2, start, 4567.25, 65.4321, start - 65.4321);
             CometLanding ice = new CometLanding(6, CometKind.Ice, gases, new[] { 0.7 * moles[0], 0.7 * moles[1] }, 0.0, 0.0, 0.7 * (moles[0] + moles[1]),
                 1300.1, 312.25 / 3.0, -1000.0 / 3.0, 0.6, -0.4, Math.Sqrt(1.0 - 0.52), 123456, 50.0, saved - 10.0 / 3.0, 0.0, aimed);
             CometLanding rock = new CometLanding(7, CometKind.Mineral, new[] { Chemistry.GasType.CarbonDioxide }, new[] { 1234.5 / 7.0 }, 2.592 * 1000.0 / 3.0, 0.7, 1234.5 / 7.0,
@@ -1545,6 +1714,18 @@ namespace TerraformingReloaded.Comets
                 file.Landings.Add(fall.ToRecord(saved));
             }
             file.Rockets.Add(new CometRocketRecord { Id = 9876543210L, Action = CometModes.Name(CometModes.Fuel) });
+            // A burn on the parked comet, part way into its second stretch at the save, and a dish's order; and the same
+            // burn once committed and thrown, on a second parked comet.
+            CometBurn burn = new CometBurn(8, 4444L, 0.75, 326.7, 100.5, 300.25, -400.125, 211.25, 50.0 / 3.0, 7.0 / 3.0, false, double.NaN, double.NaN, double.NaN, double.NaN,
+                0.0, 0.0, 1234.5 / 7.0, 12.5, saved - 3.25, 0.0, saved - 15.75);
+            MapComet parkedToo = new MapComet(9, MapCometState.Flying, CometKind.Ice, gases, moles, 0.0, 0, 18765.4321, 2, 30000.0 / 7.0, 0.016, 42L, route, hops, start, 0.0);
+            parkedToo = parkedToo.Settled(true);
+            CometBurn thrown = new CometBurn(9, 4445L, 0.5, 90.25, -1200.5, 280.0, 900.125, 33.0, 108.5 + 1.0 / 3.0, -0.125, true, -1500.0 / 7.0, 1999.75, saved - 9.5, 4321.0625,
+                12.0 / 7.0, -5.0 / 3.0, 2345.5 / 3.0, 70.25, saved - 1.75, 0.5, saved - 80.0);
+            file.Comets.Add(parkedToo.ToRecord(saved));
+            file.Burns.Add(burn.ToRecord(saved));
+            file.Burns.Add(thrown.ToRecord(saved));
+            file.Dishes.Add(new CometDishRecord { Id = 4444L, Throttle = (75.0).ToString("R", CultureInfo.InvariantCulture), Orientation = (326.7).ToString("R", CultureInfo.InvariantCulture) });
             CometSaveFile read;
             using (MemoryStream bytes = new MemoryStream())
             {
@@ -1552,7 +1733,7 @@ namespace TerraformingReloaded.Comets
                 bytes.Position = 0;
                 read = Serializer.Value.Deserialize(bytes) as CometSaveFile;
             }
-            if (read?.Comets == null || read.Comets.Count != before.Length)
+            if (read?.Comets == null || read.Comets.Count != before.Length + 1)
             {
                 return "the comets entry does not read back as the comets written";
             }
@@ -1576,9 +1757,11 @@ namespace TerraformingReloaded.Comets
                 bool same = back.CometId == was.CometId && back.Kind == was.Kind && Same(back.Moles, was.Moles) && back.Gases.Length == was.Gases.Length
                     && Same(new[] { back.MineralKg, back.AirKgPerKg, back.ShowMoles, back.ImpactX, back.ImpactY, back.ImpactZ, back.TravelX, back.TravelY, back.TravelZ, back.FallSeconds },
                         new[] { was.MineralKg, was.AirKgPerKg, was.ShowMoles, was.ImpactX, was.ImpactY, was.ImpactZ, was.TravelX, was.TravelY, was.TravelZ, was.FallSeconds })
-                    && back.Seed == was.Seed && !back.OnClock && back.Aim.Tracked == was.Aim.Tracked && back.Aim.RocketId == was.Aim.RocketId
-                    && Same(new[] { back.Aim.SkyX, back.Aim.SkyZ, back.Aim.TargetX, back.Aim.TargetZ, back.Aim.Steered, back.Aim.FuelSpent, back.Aim.FuelLeft },
-                        new[] { was.Aim.SkyX, was.Aim.SkyZ, was.Aim.TargetX, was.Aim.TargetZ, was.Aim.Steered, was.Aim.FuelSpent, was.Aim.FuelLeft });
+                    && back.Seed == was.Seed && !back.OnClock && back.Burn.DishId == was.Burn.DishId
+                    && Same(new[] { back.Burn.DishX, back.Burn.DishZ, back.Burn.MapHalf, back.Burn.Extent, back.Burn.Backward, back.Burn.Right, back.Burn.CommitX, back.Burn.CommitZ,
+                            back.Burn.CommitClock, back.Burn.CommitSimulationTime, back.Burn.ThrowEast, back.Burn.ThrowNorth, back.Burn.Spent, back.Burn.FuelLeft, back.Burn.BurnSeconds },
+                        new[] { was.Burn.DishX, was.Burn.DishZ, was.Burn.MapHalf, was.Burn.Extent, was.Burn.Backward, was.Burn.Right, was.Burn.CommitX, was.Burn.CommitZ,
+                            was.Burn.CommitClock, was.Burn.CommitSimulationTime, was.Burn.ThrowEast, was.Burn.ThrowNorth, was.Burn.Spent, was.Burn.FuelLeft, was.Burn.BurnSeconds });
                 for (int j = 0; same && j < was.Gases.Length; j++)
                 {
                     same = back.Gases[j] == was.Gases[j];
@@ -1607,6 +1790,7 @@ namespace TerraformingReloaded.Comets
                     && BitConverter.DoubleToInt64Bits(back.OreUnits) == BitConverter.DoubleToInt64Bits(was.OreUnits)
                     && back.SiteId == was.SiteId && back.Engines == was.Engines
                     && back.CometKg == was.CometKg && back.Fuel == was.Fuel && back.FuelKgPerMole == was.FuelKgPerMole
+                    && BitConverter.DoubleToInt64Bits(back.EntrySpent) == BitConverter.DoubleToInt64Bits(was.EntrySpent)
                     && Same(back.Moles, was.Moles) && Same(back.Hops, was.Hops) && back.Route.Length == was.Route.Length
                     && Array.TrueForAll(back.Gases, g => Array.IndexOf(was.Gases, g) == Array.IndexOf(back.Gases, g));
                 for (int j = 0; same && j < was.Route.Length; j++)
@@ -1632,6 +1816,48 @@ namespace TerraformingReloaded.Comets
                             was.Id, atSave.Stop.Hop, atSave.Stop.Progress, atLoad.Stop.Hop, atLoad.Stop.Progress, later);
                     }
                 }
+            }
+
+            // Each burn comes back off the clock where it stood, and once back on it stands where it did at the save,
+            // whenever that is, committed or not; the dish keeps its order.
+            if (read.Burns?.Count != 2)
+            {
+                return "the burns under way do not read back from the save";
+            }
+            foreach (var (was, comet, record) in new[] { (burn, parked, read.Burns[0]), (thrown, parkedToo, read.Burns[1]) })
+            {
+                CometBurn back = CometBurn.FromRecord(record, out string refused);
+                if (back == null || back.OnClock || back.CometId != was.CometId || back.DishId != was.DishId || back.Committed != was.Committed
+                    || !Same(new[] { back.Throttle, back.Orientation, back.DishX, back.DishY, back.DishZ, back.Track, back.Backward, back.Right, back.ThrowEast, back.ThrowNorth, back.Spent, back.BurnSeconds, back.MarkSeconds },
+                        new[] { was.Throttle, was.Orientation, was.DishX, was.DishY, was.DishZ, was.Track, was.Backward, was.Right, was.ThrowEast, was.ThrowNorth, was.Spent, was.BurnSeconds, was.SegmentSecondsAt(saved) })
+                    || (was.Committed && !Same(new[] { back.CommitX, back.CommitZ, back.CommitClock, back.CommitSimulationTime }, new[] { was.CommitX, was.CommitZ, was.CommitClock, was.CommitSimulationTime })))
+                {
+                    return "a burn under way does not read back from the save as it stood" + (refused != null ? ": it has " + refused : "");
+                }
+                BurnState atSaveBurn = was.At(comet, saved, 400.0, 108.5);
+                foreach (double later in new[] { 0.0, saved, 98765.4321 })
+                {
+                    BurnState atLoadBurn = back.BackOnClock(later).At(comet, later, 400.0, 108.5);
+                    if (!Same(new[] { atLoadBurn.Backward, atLoadBurn.Right, atLoadBurn.Spent, atLoadBurn.FuelLeft, atLoadBurn.Seconds, atLoadBurn.ThrowEast, atLoadBurn.ThrowNorth },
+                            new[] { atSaveBurn.Backward, atSaveBurn.Right, atSaveBurn.Spent, atSaveBurn.FuelLeft, atSaveBurn.Seconds, atSaveBurn.ThrowEast, atSaveBurn.ThrowNorth })
+                        || atLoadBurn.Committed != atSaveBurn.Committed)
+                    {
+                        return string.Format(CultureInfo.InvariantCulture, "a burn saved at backward {0:R} m/s, thrown {1:R} north, is back at {2:R} and {3:R} when its load puts it on the clock at {4}",
+                            atSaveBurn.Backward, atSaveBurn.ThrowNorth, atLoadBurn.Backward, atLoadBurn.ThrowNorth, later);
+                    }
+                }
+            }
+            // A version 4 burn, from 0.23: at a pad, its orientation from straight back along the comet's path. It reads
+            // from that pad, the angle taken as a bearing, with no track until it goes back on the clock.
+            CometBurn earlier = CometBurn.FromRecord(new CometBurnRecord { Comet = 8, Dish = 4444L, Throttle = "0.75", Orientation = "-33.3", Pad = "100.5 300.25 -400.125",
+                Backward = "12.5", Right = "-3", Spent = "40", BurnSeconds = "2", Seconds = "1.5" }, out string oldRefused);
+            if (earlier == null || earlier.Committed || !double.IsNaN(earlier.Track) || Math.Abs(earlier.Orientation - 326.7) > 1e-9 || earlier.DishX != 100.5 || earlier.DishZ != -400.125 || earlier.ThrowEast != 0.0)
+            {
+                return "a burn from a 0.23 save does not read back from its pad, its angle as a bearing and no track" + (oldRefused != null ? ": it has " + oldRefused : "");
+            }
+            if (read.Dishes?.Count != 1 || read.Dishes[0].Id != 4444L || read.Dishes[0].Throttle != file.Dishes[0].Throttle || read.Dishes[0].Orientation != file.Dishes[0].Orientation)
+            {
+                return "a dish's order does not read back from the save";
             }
 
             // A load gives nodes new ids: the low-orbit hub takes a fresh one first, so a site saved as 42 comes

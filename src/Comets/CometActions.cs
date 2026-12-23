@@ -12,10 +12,11 @@ using Objects.Rockets.Scanning;
 namespace TerraformingReloaded.Comets
 {
     /// <summary>
-    /// The rocket modes the comet actions add (docs/COMET-ROCKETS.md, stages 4 and 6). Byte values the game's
+    /// The rocket modes the comet actions add (docs/COMET-ROCKETS.md, stage 4). Byte values the game's
     /// RocketMode does not use, so the network and a logic write carry them as they carry the game's own;
     /// only the save cannot, and is kept from ever seeing one (CometActionPatches.RocketSaveDataPostfix).
-    /// Rig is the game's own Deploy, at the comet's site. Deorbit is run at Entry, the rest at a site.
+    /// Rig is the game's own Deploy, at the comet's site; all run at a site. A comet at Entry is brought down
+    /// from the ground (CometFireControl), not by a rocket.
     /// </summary>
     public static class CometModes
     {
@@ -23,11 +24,17 @@ namespace TerraformingReloaded.Comets
         public const RocketMode Fuel = (RocketMode)10;
         public const RocketMode Burn = (RocketMode)11;
         public const RocketMode Launch = (RocketMode)12;
-        public const RocketMode Deorbit = (RocketMode)13;
 
-        public static readonly RocketMode[] All = { Cut, Fuel, Burn, Launch, Deorbit };
+        public static readonly RocketMode[] All = { Cut, Fuel, Burn, Launch };
 
-        public static bool IsComet(RocketMode mode) => mode >= Cut && mode <= Deorbit;
+        public static bool IsComet(RocketMode mode) => mode >= Cut && mode <= Launch;
+
+        /// <summary>
+        /// True for a rocket running no action. A rocket that has never been given a mode, or whose node cannot run
+        /// the one it was given, holds <see cref="RocketMode.Invalid"/>; the game runs no action in that mode either
+        /// and its location panel shows both as none.
+        /// </summary>
+        public static bool IsIdle(RocketMode mode) => mode == RocketMode.None || mode == RocketMode.Invalid;
 
         /// <summary>The name a save keeps the mode by, or null for one that is not a comet action.</summary>
         public static string Name(RocketMode mode)
@@ -42,8 +49,6 @@ namespace TerraformingReloaded.Comets
                     return "Burn";
                 case Launch:
                     return "Launch";
-                case Deorbit:
-                    return "Deorbit";
                 default:
                     return null;
             }
@@ -76,8 +81,6 @@ namespace TerraformingReloaded.Comets
                     return "Burning the comet's ice into fuel";
                 case Launch:
                     return "Launching the comet";
-                case Deorbit:
-                    return "Bringing the comet down";
                 default:
                     return null;
             }
@@ -99,11 +102,6 @@ namespace TerraformingReloaded.Comets
         NoEngines,
         NoFuel,
         NotSent,
-        NotEntry,
-        NothingInOrbit,
-        NotInSky,
-        Busy,
-        NotBroughtDown,
     }
 
     /// <summary>
@@ -127,10 +125,6 @@ namespace TerraformingReloaded.Comets
             if (!_installed || !Patching.Gate.CometsEnabled() || CelestialRules.Verdict != null || (!NetworkManager.IsClient && !CometMap.SaveInstalled))
             {
                 return CometRefusal.Off;
-            }
-            if (mode == CometModes.Deorbit)
-            {
-                return DeorbitRefusal(node);
             }
             if (node == null || node.NodeType != NodeType.Generated)
             {
@@ -164,38 +158,18 @@ namespace TerraformingReloaded.Comets
         }
 
         /// <summary>
-        /// Deorbit: at Entry, with a comet parked there and in the sky for a bay to aim, and no other comet coming
-        /// down. Which bay aims is the rocket's; the action asks that when it fires (CometLand.Deorbit).
+        /// A comet action's Evaluate, which the game asks on every server tick: on a refusal it closes the action and
+        /// idles the rocket. When the refusal is that comets are off for this world, the rocket is first stood down
+        /// as comets off stands every one down (CometMap.StandDownRocket), so it keeps its action and takes it up
+        /// again when comets are on, whichever of the server tick and the frame's stand-down comes first.
         /// </summary>
-        private static CometRefusal DeorbitRefusal(SpaceMapNode node)
+        internal static bool Evaluated(Rocket rocket, CometRefusal why, out RocketActionResult result)
         {
-            if (!CometLand.Installed)
+            if (why == CometRefusal.Off && rocket != null && !NetworkManager.IsClient && !Patching.Gate.CometsEnabled())
             {
-                return CometRefusal.Off;
+                CometMap.StandDownRocket(rocket);
             }
-            if (node == null || node != SpaceMap.Current?.EntryNode)
-            {
-                return CometRefusal.NotEntry;
-            }
-            bool parked = false;
-            bool shown = false;
-            foreach (MapComet comet in CometMap.All)
-            {
-                if (comet.State == MapCometState.Arrived)
-                {
-                    parked = true;
-                    shown |= CometSkyBodies.For(comet.Id) != null;
-                }
-            }
-            if (!parked)
-            {
-                return CometRefusal.NothingInOrbit;
-            }
-            if (!shown)
-            {
-                return CometRefusal.NotInSky;
-            }
-            return CometLand.Busy() ? CometRefusal.Busy : CometRefusal.None;
+            return result = why == CometRefusal.None ? RocketActionResult.Success : Failure(why);
         }
 
         private static CometRefusal CutRefusal(SpaceMapNode node, MapComet comet)
@@ -263,16 +237,6 @@ namespace TerraformingReloaded.Comets
                     return "The comet has no fuel: Fuel it first";
                 case CometRefusal.NotSent:
                     return "The comet could not be sent: see the Terraforming Reloaded log";
-                case CometRefusal.NotEntry:
-                    return "A comet is brought down from the planet's orbit";
-                case CometRefusal.NothingInOrbit:
-                    return "There is no comet waiting in orbit";
-                case CometRefusal.NotInSky:
-                    return "The comet is not in the sky yet";
-                case CometRefusal.Busy:
-                    return "Another comet is coming down";
-                case CometRefusal.NotBroughtDown:
-                    return "The comet could not be brought down: see the Terraforming Reloaded log";
                 default:
                     return "Comet action refused";
             }
@@ -336,8 +300,7 @@ namespace TerraformingReloaded.Comets
 
         public override bool Evaluate(Rocket rocket, out RocketActionResult result)
         {
-            CometRefusal why = CometActions.Refusal(SpaceMapNode, CometModes.Cut);
-            return result = why == CometRefusal.None ? RocketActionResult.Success : CometActions.Failure(why);
+            return CometActions.Evaluated(rocket, CometActions.Refusal(SpaceMapNode, CometModes.Cut), out result);
         }
     }
 
@@ -356,8 +319,7 @@ namespace TerraformingReloaded.Comets
 
         public override bool Evaluate(Rocket rocket, out RocketActionResult result)
         {
-            CometRefusal why = CometActions.Refusal(SpaceMapNode, CometModes.Burn);
-            return result = why == CometRefusal.None ? RocketActionResult.Success : CometActions.Failure(why);
+            return CometActions.Evaluated(rocket, CometActions.Refusal(SpaceMapNode, CometModes.Burn), out result);
         }
 
         /// <summary>The game's mining loop without its mined-out check: Burn works the comet, not the site.</summary>
@@ -395,8 +357,7 @@ namespace TerraformingReloaded.Comets
 
         public override bool Evaluate(Rocket rocket, out RocketActionResult result)
         {
-            CometRefusal why = CometActions.Refusal(SpaceMapNode, CometModes.Fuel);
-            return result = why == CometRefusal.None ? RocketActionResult.Success : CometActions.Failure(why);
+            return CometActions.Evaluated(rocket, CometActions.Refusal(SpaceMapNode, CometModes.Fuel), out result);
         }
 
         public override void Start(Rocket rocket)
@@ -427,8 +388,7 @@ namespace TerraformingReloaded.Comets
             {
                 return result = RocketActionResult.Success;
             }
-            CometRefusal why = CometActions.Refusal(SpaceMapNode, CometModes.Launch);
-            return result = why == CometRefusal.None ? RocketActionResult.Success : CometActions.Failure(why);
+            return CometActions.Evaluated(rocket, CometActions.Refusal(SpaceMapNode, CometModes.Launch), out result);
         }
 
         public override void Start(Rocket rocket)
@@ -446,53 +406,6 @@ namespace TerraformingReloaded.Comets
                 {
                     Log.Warn("[TR comet actions] rocket " + rocket.ReferenceId + " could not launch the comet at " + SpaceMapNode?.DisplayName + ": " + refused);
                     result = CometActions.Failure(CometRefusal.NotSent);
-                }
-                rocket.RocketMode = RocketMode.None;
-            }
-            return result;
-        }
-    }
-
-    /// <summary>
-    /// Deorbit: fires the burn for the comet the rocket's payload bay aims, once, at the landing its aim gives
-    /// (CometLand.Deorbit), then puts the rocket back to idle, which closes the action on its next tick.
-    /// </summary>
-    internal sealed class DeorbitAction : RocketAction
-    {
-        private bool _done;
-
-        public DeorbitAction(SpaceMapNode node)
-            : base(null, node)
-        {
-        }
-
-        public override bool IsRocketMode(RocketMode rocketMode) => rocketMode == CometModes.Deorbit;
-
-        public override bool Evaluate(Rocket rocket, out RocketActionResult result)
-        {
-            if (_done)
-            {
-                return result = RocketActionResult.Success;
-            }
-            CometRefusal why = CometActions.Refusal(SpaceMapNode, CometModes.Deorbit);
-            return result = why == CometRefusal.None ? RocketActionResult.Success : CometActions.Failure(why);
-        }
-
-        public override void Start(Rocket rocket)
-        {
-        }
-
-        public override bool ProgressAction(float deltaTime, Rocket rocket, out RocketActionResult result)
-        {
-            result = RocketActionResult.Success;
-            if (!_done)
-            {
-                _done = true;
-                string refused = CometLand.Deorbit(rocket);
-                if (refused != null)
-                {
-                    Log.Warn("[TR comet land] rocket " + rocket.ReferenceId + " could not bring a comet down: " + refused);
-                    result = CometActions.Failure(CometRefusal.NotBroughtDown);
                 }
                 rocket.RocketMode = RocketMode.None;
             }

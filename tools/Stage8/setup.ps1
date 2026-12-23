@@ -17,7 +17,10 @@
                         BepInEx\plugins\StationeersLaunchPad copied from the client source, so the server and the
                         client run the same LaunchPadBooster (a different one refuses the join)
     <Root>\client       a mirror of the client source without its mods, saves, scripts, thumbnails, settings,
-                        mod list, BepInEx config, BepInEx plugins (but StationeersLaunchPad) and logs
+                        mod list, BepInEx config, BepInEx plugins (but StationeersLaunchPad) and logs, and
+                        without steam_api64.dll, steam_api.dll or steam_appid.txt (-KeepSteamApi keeps the
+                        first two); BepInEx\plugins\TRStage8NoSteam gets the NoSteam plugin, built here against
+                        the copy, which keeps the client off Steam (no test launch may register with Steam)
     <Root>\server-data  and <Root>\client-data: where each one's LaunchPad points the game's save path
                         (SavePathOverride), so neither reads or writes the machine's own settings or saves
   The LaunchPad config of each: SavePathOverride, Steam off, no update, news, repo or server pack checks, no
@@ -35,6 +38,8 @@ param(
     [string]$ServerSource = '',
     [string]$SteamCmd = '',
     [switch]$SkipClient,
+    # Keeps the Steam API library in the client copy; the NoSteam plugin alone then keeps the client off Steam.
+    [switch]$KeepSteamApi,
     [switch]$SkipServer
 )
 
@@ -134,8 +139,21 @@ if (-not $SkipServer) {
 if (-not $SkipClient) {
     Say "mirroring the client from $ClientSource (read only) into $clientDir"
     $skipDirs = @('mods', 'saves', 'scripts', 'thumbnails', 'BepInEx\config', 'BepInEx\plugins', 'BepInEx\cache') | ForEach-Object { Join-Path $ClientSource $_ }
-    Copy-Tree $ClientSource $clientDir (@('/XD') + $skipDirs + @('/XF', 'setting.xml', 'setting.xml.tr-aside', 'modconfig.xml', 'modrepos.xml', 'LogOutput.log', '*.log'))
+    # No Steam in the copy: without the Steam API library and an app id file nothing in it can reach the machine's
+    # Steam client, whatever calls it, and the NoSteam plugin refuses every call that would.
+    $noSteamFiles = @('steam_appid.txt') + $(if ($KeepSteamApi) { @() } else { @('steam_api64.dll', 'steam_api.dll') })
+    Copy-Tree $ClientSource $clientDir (@('/XD') + $skipDirs + @('/XF', 'setting.xml', 'setting.xml.tr-aside', 'modconfig.xml', 'modrepos.xml', 'LogOutput.log', '*.log') + $noSteamFiles)
+    foreach ($f in @(Get-ChildItem $clientDir -Recurse -File -Include $noSteamFiles -ErrorAction SilentlyContinue)) {
+        Remove-Item $f.FullName -Force
+        Say "removed $($f.FullName) from the client copy"
+    }
     Copy-Tree (Join-Path $ClientSource 'BepInEx\plugins\StationeersLaunchPad') (Join-Path $clientDir 'BepInEx\plugins\StationeersLaunchPad') @()
+    dotnet build (Join-Path $PSScriptRoot 'NoSteam\NoSteam.csproj') -c Release -p:GameDir="$clientDir" --nologo -v quiet
+    if ($LASTEXITCODE -ne 0) { throw 'NoSteam plugin build failed.' }
+    $noSteamDir = Join-Path $clientDir 'BepInEx\plugins\TRStage8NoSteam'
+    New-Item -ItemType Directory -Force -Path $noSteamDir | Out-Null
+    Copy-Item (Join-Path $PSScriptRoot 'NoSteam\bin\Release\TRStage8NoSteam.dll') $noSteamDir -Force
+    Say "NoSteam plugin installed in $noSteamDir"
     Set-LaunchPad $clientDir $clientData $false
 }
 

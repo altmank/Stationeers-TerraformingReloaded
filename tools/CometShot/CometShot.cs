@@ -39,7 +39,7 @@ namespace TerraformingReloaded.CometShot
     ///     whole stack is rendered, into a target cleared first.
     /// Does nothing unless TR_COMETSHOT_ARGS is set.
     /// </summary>
-    [BepInPlugin("xceled.stationeers.terraformingreloaded.cometshot", "TR CometShot", "0.0.4")]
+    [BepInPlugin("xceled.stationeers.terraformingreloaded.cometshot", "TR CometShot", "0.0.5")]
     public class CometShot : BaseUnityPlugin
     {
         /// <summary>The density the game counts as solid ground (127 / 255).</summary>
@@ -60,6 +60,7 @@ namespace TerraformingReloaded.CometShot
         private float _terrainWait;
         private float _fov;
         private float _back;
+        private float _near;
 
         private int _stage;
         private float _stageStart;
@@ -81,6 +82,8 @@ namespace TerraformingReloaded.CometShot
         private RenderTexture _target;
         private Texture2D _readback;
         private int _shot;
+        private float _cometsAsked = -1f;
+        private float _savedAt = -1f;
 
         private void Awake()
         {
@@ -104,6 +107,7 @@ namespace TerraformingReloaded.CometShot
             _terrainWait = float.Parse(Setting("TR_COMETSHOT_TERRAIN_WAIT", "90"), c);
             _fov = float.Parse(Setting("TR_COMETSHOT_FOV", "0"), c);
             _back = float.Parse(Setting("TR_COMETSHOT_BACK", "0"), c);
+            _near = float.Parse(Setting("TR_COMETSHOT_NEAR", "0"), c);
             Directory.CreateDirectory(_outDir);
             Logger.LogInfo(string.Format(c, "CometShot: armed, '{0}' -> {1}, {2} shots from {3:0.##} to {4:0.##} s", _command, _outDir, _times.Count,
                 _times.Count > 0 ? _times[0] : 0f, _times.Count > 0 ? _times[_times.Count - 1] : 0f));
@@ -203,15 +207,41 @@ namespace TerraformingReloaded.CometShot
                         if (TerrainReady())
                         {
                             Probe();
+                            _stage = 5;
+                            _stageStart = Time.realtimeSinceStartup;
+                        }
+                        break;
+                    case 5:
+                        if (CometsOn())
+                        {
                             _stage = 2;
                         }
                         break;
                     case 2:
-                        // Comets are experimental and off by default: this world turns them on first.
-                        Logger.LogInfo("CometShot: comets on: " + Util.Commands.CommandLine.CommandsMap["terraform"].Execute(new[] { "set", "CometsEnabled", "true" }));
-                        Logger.LogInfo("CometShot: firing 'terraform " + _command + "'");
-                        string reply = Util.Commands.CommandLine.CommandsMap["terraform"].Execute(_command.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Prepend("comet").ToArray());
+                        if (!CometsAreOn())
+                        {
+                            Logger.LogError("CometShot: comets on FAIL | this world " + (Effective.CometsEnabled ? "on" : "OFF") + ", gate " + (Patching.Gate.CometsEnabled() ? "open" : "SHUT")
+                                + " | " + Patching.Gate.Describe() + " | no comet fired, so no picture would show one");
+                            Finish("comets are off for this world, so no comet was fired");
+                            break;
+                        }
+                        Logger.LogInfo("CometShot: comets on PASS | this world on, gate open | " + Patching.Gate.Describe());
+                        string[] args = _command.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Prepend("comet").ToArray();
+                        if (_near > 0f)
+                        {
+                            args = Near(args);
+                        }
+                        Logger.LogInfo("CometShot: firing 'terraform " + string.Join(" ", args) + "'");
+                        string reply = Util.Commands.CommandLine.CommandsMap["terraform"].Execute(args);
+                        // Back where it stands for the pictures, before the next frame draws it.
+                        _camera.transform.position = _eye;
                         Logger.LogInfo("CometShot: reply: " + reply);
+                        if (reply == null || !reply.StartsWith("Comet inbound", StringComparison.Ordinal))
+                        {
+                            Logger.LogError("CometShot: fired FAIL | the console sent no comet: " + reply);
+                            Finish("the console sent no comet: " + reply);
+                            break;
+                        }
                         _fired = Time.time;
                         _stage = 3;
                         break;
@@ -220,13 +250,13 @@ namespace TerraformingReloaded.CometShot
             catch (Exception e)
             {
                 Logger.LogError("CometShot: failed: " + e);
-                Finish();
+                Finish(e.GetType().Name + ": " + e.Message);
             }
         }
 
         private void LateUpdate()
         {
-            if (_stage < 2 || _stage > 4)
+            if (_stage < 2 || _stage > 5)
             {
                 return;
             }
@@ -252,8 +282,45 @@ namespace TerraformingReloaded.CometShot
             catch (Exception e)
             {
                 Logger.LogError("CometShot: failed: " + e);
-                Finish();
+                Finish(e.GetType().Name + ": " + e.Message);
             }
+        }
+
+        // ------------------------------------------------------------ comets on
+
+        private static bool CometsAreOn() => Effective.CometsEnabled && Patching.Gate.CometsEnabled();
+
+        /// <summary>
+        /// Comets are experimental and off in every world until 'terraform set CometsEnabled true', and the
+        /// mod records that in the world's save folder, so it refuses on a world that has none ("This world
+        /// has not been saved yet"). run.ps1 starts a named world (-file start), whose folder the game makes
+        /// at once, as tools/LiveCheck's comet scenarios start theirs. Should the refusal come anyway, the
+        /// world is saved with 'file save', into the run's own saves under the game folder (the machine's
+        /// setting.xml is moved aside for the run), and the setting asked for again every two seconds. True
+        /// once comets are on, or once a minute has gone by without, for the check before firing to judge.
+        /// </summary>
+        private bool CometsOn()
+        {
+            float now = Time.realtimeSinceStartup;
+            if (CometsAreOn() || now - _stageStart >= 60f)
+            {
+                return true;
+            }
+            if (_cometsAsked >= 0f && now - _cometsAsked < 2f)
+            {
+                return false;
+            }
+            _cometsAsked = now;
+            string reply = Util.Commands.CommandLine.CommandsMap["terraform"].Execute(new[] { "set", "CometsEnabled", "true" }) ?? "(no reply)";
+            Logger.LogInfo("CometShot: comets on" + (_savedAt >= 0f ? ", after the save: " : ": ") + reply.Replace(Environment.NewLine, " | "));
+            if (!Effective.CometsEnabled && _savedAt < 0f && reply.IndexOf("not been saved", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                Logger.LogInfo("CometShot: saving the throwaway world (file save, station " + (Assets.Scripts.Serialization.XmlSaveLoad.Instance?.CurrentStationName ?? "unnamed")
+                    + ") so its settings can be recorded");
+                Util.Commands.CommandLine.Process("file save");
+                _savedAt = now;
+            }
+            return CometsAreOn();
         }
 
         // ------------------------------------------------------------ setting the scene
@@ -603,6 +670,57 @@ namespace TerraformingReloaded.CometShot
             return null;
         }
 
+        /// <summary>
+        /// For a view from -Near metres. The console lands a comet no nearer anyone than its safe
+        /// distance and, where it can, no further than its fireball is seen, along the view of the
+        /// camera it is aimed from, which is this one; a preview lands at range= as asked. A preview, and
+        /// a comet between its safe distance and its sight, is given range=; a comet past its sight is
+        /// given range= its sight and the camera stands forward by the rest for the command; nearer than the
+        /// safe distance, the camera stands back along its view for the command by the difference. So
+        /// the comet lands -Near metres in front of where the camera stands for the pictures, on ground
+        /// whose terrain is already built around it. The impact's own log line gives the distance it
+        /// came down at.
+        /// </summary>
+        private string[] Near(string[] args)
+        {
+            CultureInfo c = CultureInfo.InvariantCulture;
+            if (args.Any(a => a.StartsWith("range=", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException("-Near and range= both say where the comet lands; give one of them");
+            }
+            double moles = double.Parse(args[1], NumberStyles.Float, c);
+            TerraformingReloaded.Comets.CometRules rules = TerraformingReloaded.Comets.CometRules.Shipped;
+            double safe = rules.SafeDistance(moles, TerraformingReloaded.Effective.Celestial);
+            double curvature = WorldSetting.Current?.Data?.TerrainSettings?.Curvature?.Value ?? 0f;
+            double seen = rules.FireballSeenMetres(moles, TerraformingReloaded.Effective.Celestial, curvature);
+            bool preview = args.Any(a => a.Equals("preview", StringComparison.OrdinalIgnoreCase));
+            Vector3 view = _look * Vector3.forward;
+            Vector3 flat = new Vector3(view.x, 0f, view.z).normalized;
+            if (preview && _near >= TerraformingReloaded.Comets.CometRules.NearestRange && _near <= TerraformingReloaded.Comets.CometRules.FarthestRange)
+            {
+                Logger.LogInfo(string.Format(c, "CometShot: a preview lands at range= as asked, so the command is given range={0:0}", _near));
+                return args.Concat(new[] { "range=" + _near.ToString("0", c) }).ToArray();
+            }
+            if (_near >= safe && _near <= seen)
+            {
+                Logger.LogInfo(string.Format(c, "CometShot: near {0:N0} m is between the safe distance, {1:N0} m, and where its fireball is seen, {2:N0} m, so the command is given range=", _near, safe, seen));
+                return args.Concat(new[] { "range=" + _near.ToString("0", c) }).ToArray();
+            }
+            if (_near > seen && seen >= safe)
+            {
+                float rest = (float)(_near - Math.Floor(seen));
+                _camera.transform.position = _eye + flat * rest;
+                Logger.LogInfo(string.Format(c, "CometShot: near {0:N0} m is past where its fireball is seen, {1:N0} m, so the command is given range= that and the camera stands {2:N0} m forward along its view for it",
+                    _near, seen, rest));
+                return args.Concat(new[] { "range=" + Math.Floor(seen).ToString("0", c) }).ToArray();
+            }
+            float back = (float)safe - _near;
+            _camera.transform.position = _eye - flat * back;
+            Logger.LogInfo(string.Format(c, "CometShot: near {0:N0} m is inside the safe distance, {1:N0} m, so the camera stands {2:N0} m back along its view for the command",
+                _near, safe, back));
+            return args;
+        }
+
         // ------------------------------------------------------------ the pictures
 
         private void Pose()
@@ -705,7 +823,11 @@ namespace TerraformingReloaded.CometShot
                 drop, groundDrawn, showDrawn, impact.parent.localPosition.y, drawn ? "PASS" : "FAIL"));
         }
 
-        private void Finish()
+        /// <summary>
+        /// Ends the run: done.txt holds 'done', or 'FAILED: ' and why, which run.ps1 reads and fails on, so a run
+        /// that fired no comet or stopped on an error can never pass as a set of pictures.
+        /// </summary>
+        private void Finish(string failure = null)
         {
             if (_stage == 9)
             {
@@ -719,8 +841,9 @@ namespace TerraformingReloaded.CometShot
             }
             // The controller stays the instance: the sky's per-frame rebuild reads it whenever there is a sun
             // (AtmosphericScattering.ManagerUpdate), and the sun stays until the instance is stopped.
-            BepInEx.Logging.Logger.CreateLogSource("CometShot").LogInfo("CometShot: done");
-            File.WriteAllText(Path.Combine(_outDir, "done.txt"), "done");
+            string verdict = failure == null ? "done" : "FAILED: " + failure;
+            BepInEx.Logging.Logger.CreateLogSource("CometShot").LogInfo("CometShot: " + verdict);
+            File.WriteAllText(Path.Combine(_outDir, "done.txt"), verdict);
         }
 
         /// <summary>

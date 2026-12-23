@@ -14,7 +14,7 @@ namespace TerraformingReloaded
     {
         public const string PluginGuid = "xceled.stationeers.terraformingreloaded";
         public const string PluginName = "Terraforming Reloaded";
-        public const string PluginVersion = "0.22.5";
+        public const string PluginVersion = "0.25.0";
 
         /// <summary>The game build the patches were last checked against. Advisory only.</summary>
         private const string TestedGameVersion = "0.2.6428.27798";
@@ -98,7 +98,7 @@ namespace TerraformingReloaded
             string comets = Comets.CometRules.Verdict ?? Comets.CometGround.Verdict;
             if (comets == null)
             {
-                Logger.LogInfo("Comet rules checked: the safe distance, the wave, the push, the sound, the sky, the show drawn from its yield, the zones near the impact, whose view a console comet is aimed from, the ground under an impact and its drop on curved worlds.");
+                Logger.LogInfo("Comet rules checked: the safe distance, how far a fireball is seen and where a console comet comes down, the wave, the push, the sound, the sky, the show drawn from its yield, the zones near the impact, whose view a console comet is aimed from, the ground under an impact and its drop on curved worlds.");
             }
             else
             {
@@ -107,7 +107,7 @@ namespace TerraformingReloaded
             string celestial = Comets.CelestialRules.Verdict;
             if (celestial == null)
             {
-                Logger.LogInfo("Celestial terraforming rules checked: flight by the rocket rule, a comet's place along its route over time, the size multiplier against the planet's size, what Cut makes, the sky rule and its reach, the orbit, the impact zones, the losses, and the defaults' derivations.");
+                Logger.LogInfo("Celestial terraforming rules checked: flight by the rocket rule, a comet's place along its route over time, the size multiplier against the planet's size, what Cut makes, the orbit, the impact zones, the losses, and the defaults' derivations, the landing area's reach among them.");
             }
             else
             {

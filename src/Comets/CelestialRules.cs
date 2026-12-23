@@ -6,7 +6,7 @@ namespace TerraformingReloaded.Comets
     /// <summary>
     /// The rules that decide a comet made and brought down by rocket (docs/COMET-ROCKETS.md): how it
     /// flies by the game's rocket travel rule, what Cut makes of a site, where the sky rule and the
-    /// reserve put it down, how far each impact zone reaches, and what is lost on the way. Plain
+    /// disc put it down (where a burn brings it down is FireControl's), how far each impact zone reaches, and what is lost on the way. Plain
     /// arithmetic with no game or Unity calls: whatever the game defines (a gas's molar mass, a world's
     /// curvature, the sky's clock) comes in as an argument, so tools/PatchCheck runs
     /// <see cref="Check(CelestialRules)"/> outside the game. The parts are virtual so PatchCheck can hand
@@ -280,117 +280,10 @@ namespace TerraformingReloaded.Comets
             return after;
         }
 
-        // ---- the sky rule and the reserve ---------------------------------------------------------------
-
-        /// <summary>The curvature the disc radius setting is stated for: Mars2's and Venus's.</summary>
-        public const double ReferenceCurvature = 0.3;
-
-        /// <summary>
-        /// The disc a comet lands in on a world drawn with this curvature. The terrain shader lowers
-        /// ground by 0.001 x (distance x curvature)^2, so how far a column stays in sight goes as one over
-        /// the curvature, and the disc shrinks with it. A world with no curvature takes the setting.
-        /// </summary>
-        public virtual double DiscRadius(double settingMetres, double curvature)
-        {
-            return curvature > 0.0 ? settingMetres * ReferenceCurvature / curvature : settingMetres;
-        }
+        // ---- the biggest comets ---------------------------------------------------------------------------
 
         /// <summary>The most a site on any shipped map holds: Europa's map's biggest, D8 R3 S7, 24 mol a unit, before the game rounds it.</summary>
         public const double LargestShippedSiteMoles = 3048381.0;
-
-        /// <summary>
-        /// The disc in force on a planet of this size. The setting is stated at Standard size, where half
-        /// the disc is the biggest rocket comet's safe distance; on a bigger planet K makes the biggest
-        /// comet bigger, and the disc grows by twice what that adds to its safe distance (by the world's
-        /// zones, <paramref name="zones"/>), so a landing tracked while the comet is in sight can still
-        /// reach a safe distance. It never shrinks below the setting. Then the curvature, as
-        /// <see cref="DiscRadius"/>.
-        /// </summary>
-        public virtual double DiscRadiusAt(double settingMetres, double curvature, double standardMultiplier, double planetSize, CelestialTuning zones)
-        {
-            CometRules wave = CometRules.Shipped;
-            double inForce = SizeMultiplier(standardMultiplier, planetSize) * LargestShippedSiteMoles;
-            double atStandard = SizeMultiplier(standardMultiplier, StandardPlanetSize) * LargestShippedSiteMoles;
-            double grown = 2.0 * (wave.SafeDistance(inForce, zones) - wave.SafeDistance(atStandard, zones));
-            return DiscRadius(Math.Max(0.0, settingMetres) + Math.Max(0.0, grown), curvature);
-        }
-
-        /// <summary>
-        /// The point under the comet: in the comet's compass direction from the pad, at the disc radius
-        /// times (90 degrees less its height in the sky) over 180. Straight overhead is the pad, the
-        /// horizon half the radius, straight below the edge of the disc. The direction is the one the
-        /// sky shows it in (Celestial.WorldVector), x and z across the ground and y up; it need not be
-        /// of unit length. Straight below has no compass direction and comes down north of the pad.
-        /// </summary>
-        public virtual GroundPoint SkyPoint(double padX, double padZ, double dirX, double dirY, double dirZ, double radius)
-        {
-            double length = Math.Sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
-            if (!(length > 0.0))
-            {
-                return new GroundPoint(padX, padZ);
-            }
-            double height = Math.Asin(Math.Max(-1.0, Math.Min(1.0, dirY / length))) * 180.0 / Math.PI;
-            double distance = radius * (90.0 - height) / 180.0;
-            double flat = Math.Sqrt(dirX * dirX + dirZ * dirZ);
-            double east = flat > 1e-12 * length ? dirX / flat : 0.0;
-            double north = flat > 1e-12 * length ? dirZ / flat : 1.0;
-            return new GroundPoint(padX + east * distance, padZ + north * distance);
-        }
-
-        /// <summary>
-        /// The sky rule from a bearing: azimuth in degrees clockwise from north (+z) through east (+x),
-        /// height in degrees above the horizon, negative below it.
-        /// </summary>
-        public GroundPoint SkyPointAt(double padX, double padZ, double azimuthDegrees, double heightDegrees, double radius)
-        {
-            double azimuth = azimuthDegrees * Math.PI / 180.0;
-            double height = heightDegrees * Math.PI / 180.0;
-            return SkyPoint(padX, padZ, Math.Sin(azimuth) * Math.Cos(height), Math.Sin(height), Math.Cos(azimuth) * Math.Cos(height), radius);
-        }
-
-        /// <summary>
-        /// How far the fuel left at Entry can move where a comet lands: the Δv that fuel gives,
-        /// <paramref name="metresPerDeltaV"/> metres for each metre a second, but no more Δv than the
-        /// engines can give while it falls: they burn for <paramref name="windowSeconds"/> at most, so a
-        /// heavy comet with few engines steers little however much fuel it has.
-        /// </summary>
-        public virtual double ReachMetres(double cometKg, int engines, double fuelMoles, double metresPerDeltaV, double windowSeconds, double fuelKgPerMole)
-        {
-            if (engines <= 0 || !(fuelMoles > 0.0) || !(fuelKgPerMole > 0.0))
-            {
-                return 0.0;
-            }
-            double dry = Math.Max(0.0, cometKg) + EngineMassKg * engines;
-            double fuelKg = fuelMoles * fuelKgPerMole;
-            double flow = engines * EngineMolesPerSecond * fuelKgPerMole;
-            double exhaust = engines * EngineThrustNewtons / flow;
-            double burnt = Math.Min(fuelKg, flow * Math.Max(0.0, windowSeconds));
-            double start = dry + fuelKg;
-            return Math.Max(0.0, metresPerDeltaV) * exhaust * Math.Log(start / (start - burnt));
-        }
-
-        /// <summary>
-        /// Where a comet lands: the sky point moved straight toward the target by the reach or the whole
-        /// gap, whichever is less, and kept inside the disc around the pad. A burn with no target passes
-        /// the sky point as the target and lands there.
-        /// </summary>
-        public virtual GroundPoint Landing(GroundPoint sky, GroundPoint target, double reachMetres, double padX, double padZ, double radius)
-        {
-            double dx = target.X - sky.X;
-            double dz = target.Z - sky.Z;
-            double gap = Math.Sqrt(dx * dx + dz * dz);
-            double move = Math.Min(gap, Math.Max(0.0, reachMetres));
-            double x = gap > 0.0 ? sky.X + dx / gap * move : sky.X;
-            double z = gap > 0.0 ? sky.Z + dz / gap * move : sky.Z;
-            double ox = x - padX;
-            double oz = z - padZ;
-            double out_ = Math.Sqrt(ox * ox + oz * oz);
-            if (out_ > radius && out_ > 0.0)
-            {
-                return new GroundPoint(padX + ox / out_ * radius, padZ + oz / out_ * radius);
-            }
-            return new GroundPoint(x, z);
-        }
 
         /// <summary>
         /// How long before its first sight an impact event can rightly be here, in seconds: a comet brought down
@@ -404,52 +297,6 @@ namespace TerraformingReloaded.Comets
         /// go of such an event and a client does not take one.
         /// </summary>
         public virtual bool EventTooEarly(double now, double startClock) => now < startClock - LongestEventWait;
-
-        /// <summary>
-        /// The moles of fuel a deorbit burn spends to move where a comet lands by <paramref name="metres"/>:
-        /// the Δv that is, at <paramref name="metresPerDeltaV"/> metres for each metre a second, burnt by the
-        /// rocket equation from the comet's mass with all its fuel aboard, and never more than the engines can
-        /// burn in <paramref name="windowSeconds"/> or than it has. The inverse of <see cref="ReachMetres"/>:
-        /// steering the whole reach spends exactly what the reach was worked out from.
-        /// </summary>
-        public virtual double SteerFuelMoles(double cometKg, int engines, double fuelMoles, double metres, double metresPerDeltaV, double windowSeconds, double fuelKgPerMole)
-        {
-            if (engines <= 0 || !(fuelMoles > 0.0) || !(fuelKgPerMole > 0.0) || !(metres > 0.0) || !(metresPerDeltaV > 0.0))
-            {
-                return 0.0;
-            }
-            double dry = Math.Max(0.0, cometKg) + EngineMassKg * engines;
-            double fuelKg = fuelMoles * fuelKgPerMole;
-            double flow = engines * EngineMolesPerSecond * fuelKgPerMole;
-            double exhaust = engines * EngineThrustNewtons / flow;
-            double start = dry + fuelKg;
-            double most = Math.Min(fuelKg, flow * Math.Max(0.0, windowSeconds));
-            double burnt = start * (1.0 - Math.Exp(-(metres / metresPerDeltaV) / exhaust));
-            return Math.Min(most, burnt) / fuelKgPerMole;
-        }
-
-        /// <summary>
-        /// A comet brought down from orbit (docs/COMET-ROCKETS.md, "Bring it down"): where it lands and the fuel
-        /// the burn spends. With a target, the sky point moves toward it by the reach or the whole gap
-        /// (<see cref="Landing"/>), and the burn spends what that steer takes (<see cref="SteerFuelMoles"/>);
-        /// with none, the burn is untracked: it lands at the sky point and spends nothing on steering.
-        /// </summary>
-        public virtual Descent Descend(GroundPoint sky, GroundPoint? target, double padX, double padZ, double radius,
-            double cometKg, int engines, double fuelMoles, double metresPerDeltaV, double windowSeconds, double fuelKgPerMole)
-        {
-            double fuel = Math.Max(0.0, fuelMoles);
-            double reach = ReachMetres(cometKg, engines, fuel, metresPerDeltaV, windowSeconds, fuelKgPerMole);
-            if (target == null)
-            {
-                return new Descent(Landing(sky, sky, 0.0, padX, padZ, radius), reach, 0.0, 0.0, fuel);
-            }
-            GroundPoint aim = target.Value;
-            double dx = aim.X - sky.X;
-            double dz = aim.Z - sky.Z;
-            double steered = Math.Min(Math.Sqrt(dx * dx + dz * dz), reach);
-            double spent = SteerFuelMoles(cometKg, engines, fuel, steered, metresPerDeltaV, windowSeconds, fuelKgPerMole);
-            return new Descent(Landing(sky, aim, reach, padX, padZ, radius), reach, steered, spent, Math.Max(0.0, fuel - spent));
-        }
 
         /// <summary>The moles of each gas of an ice comet that reach the planet: <see cref="Arriving"/> of each.</summary>
         public virtual double[] ArrivingGas(double[] moles, double share)
@@ -636,7 +483,7 @@ namespace TerraformingReloaded.Comets
         {
             try
             {
-                return CelestialSettings.CheckTable() ?? Check(Shipped);
+                return CelestialSettings.CheckTable() ?? Check(Shipped) ?? FireControl.Verdict;
             }
             catch (Exception e)
             {
@@ -717,66 +564,6 @@ namespace TerraformingReloaded.Comets
                 || Math.Abs(rules.MassKg(new[] { 20.0, 4.0 }, new[] { 16.0, 64.0 }) - 0.576) > 1e-12)
             {
                 return "a comet's mass is not its moles times each gas's molar mass";
-            }
-
-            // ---- the sky rule ----
-            const double R = 5100.0;
-            (double X, double Y, double Z, double ExpectX, double ExpectZ)[] sky =
-            {
-                (0.0, 1.0, 0.0, 0.0, 0.0),                          // straight overhead: the pad
-                (1.0, 0.0, 0.0, R / 2.0, 0.0),                      // on the horizon to the east: half out
-                (0.0, -1.0, 0.0, 0.0, R),                           // straight below: the edge, north
-                (0.0, Math.Sqrt(0.5), Math.Sqrt(0.5), 0.0, R / 4.0),  // halfway up to the north: a quarter out
-                (-Math.Cos(Math.PI / 6.0), -0.5, 0.0, -R * 2.0 / 3.0, 0.0), // 30 degrees below the horizon to the west
-                (0.0, 3.0, 0.0, 0.0, 0.0),                          // a direction that is not of unit length
-            };
-            foreach (var (x, y, z, ex, ez) in sky)
-            {
-                GroundPoint point = rules.SkyPoint(100.0, -200.0, x, y, z, R);
-                if (Math.Abs(point.X - (100.0 + ex)) > 1e-6 || Math.Abs(point.Z - (-200.0 + ez)) > 1e-6)
-                {
-                    return string.Format(c, "a comet in the direction ({0:0.###}, {1:0.###}, {2:0.###}) comes down at ({3:0.#}, {4:0.#}) from a pad at (100, -200), expected ({5:0.#}, {6:0.#})",
-                        x, y, z, point.X, point.Z, 100.0 + ex, -200.0 + ez);
-                }
-            }
-            GroundPoint east = rules.SkyPointAt(0.0, 0.0, 90.0, 0.0, R);
-            GroundPoint south = rules.SkyPointAt(0.0, 0.0, 180.0, 30.0, R);
-            if (Math.Abs(east.X - R / 2.0) > 1e-6 || Math.Abs(east.Z) > 1e-6 || Math.Abs(south.Z + R / 3.0) > 1e-6 || Math.Abs(south.X) > 1e-6)
-            {
-                return "a bearing is not clockwise from north through east";
-            }
-            if (Math.Abs(rules.DiscRadius(5100.0, 0.3) - 5100.0) > 1e-9 || Math.Abs(rules.DiscRadius(5100.0, 0.45) - 3400.0) > 1e-9
-                || Math.Abs(rules.DiscRadius(5100.0, 0.6) - 2550.0) > 1e-9 || rules.DiscRadius(5100.0, 0.0) != 5100.0)
-            {
-                return "the disc does not shrink as the world is drawn more curved";
-            }
-
-            // ---- the reserve ----
-            // Plenty of fuel: no more than the engines give in the fall, which a steady burn over the whole
-            // fall turns into half a T squared sideways.
-            double reach = rules.ReachMetres(18000.0, 2, 20000.0, 25.0, 50.0, TestFuelKgPerMole);
-            double accel = 2.0 * EngineThrustNewtons / (19000.0 + 20000.0 * TestFuelKgPerMole);
-            if (Math.Abs(reach - 0.5 * accel * 50.0 * 50.0) > 0.01 * reach)
-            {
-                return string.Format(c, "an 18 t comet with two engines and plenty of fuel steers {0:0.#} m in a 50 s fall, expected about {1:0.#} m", reach, 0.5 * accel * 2500.0);
-            }
-            double little = rules.ReachMetres(18000.0, 2, 360.0, 25.0, 50.0, TestFuelKgPerMole);
-            double littleDv = EngineThrustNewtons / (EngineMolesPerSecond * TestFuelKgPerMole) * Math.Log((19000.0 + 5.76) / 19000.0);
-            if (Math.Abs(little - 25.0 * littleDv) > 1e-6 || rules.ReachMetres(18000.0, 2, 0.0, 25.0, 50.0, TestFuelKgPerMole) != 0.0
-                || rules.ReachMetres(18000.0, 0, 360.0, 25.0, 50.0, TestFuelKgPerMole) != 0.0)
-            {
-                return "a reserve smaller than the engines can burn in the fall does not steer by its own delta-v, or no fuel or no engines steers";
-            }
-            GroundPoint from = new GroundPoint(1000.0, 0.0);
-            GroundPoint onTarget = rules.Landing(from, new GroundPoint(1300.0, 400.0), 600.0, 0.0, 0.0, R);
-            GroundPoint shortOf = rules.Landing(from, new GroundPoint(1300.0, 400.0), 250.0, 0.0, 0.0, R);
-            GroundPoint edge = rules.Landing(new GroundPoint(5000.0, 0.0), new GroundPoint(9000.0, 0.0), 2000.0, 0.0, 0.0, R);
-            GroundPoint untracked = rules.Landing(from, from, 600.0, 0.0, 0.0, R);
-            if (Math.Abs(onTarget.X - 1300.0) > 1e-9 || Math.Abs(onTarget.Z - 400.0) > 1e-9
-                || Math.Abs(shortOf.X - 1150.0) > 1e-9 || Math.Abs(shortOf.Z - 200.0) > 1e-9
-                || Math.Abs(edge.X - R) > 1e-9 || Math.Abs(edge.Z) > 1e-9 || untracked.X != 1000.0 || untracked.Z != 0.0)
-            {
-                return "a landing does not reach a target in reach, stop the reach short of one out of it, stay in the disc, or land where the sky puts an untracked burn";
             }
 
             // ---- bringing it down ----
@@ -863,11 +650,6 @@ namespace TerraformingReloaded.Comets
                         size, k * tuning.GasArrivingShare * LargestMarsOrMoonSiteMoles, k, third);
                 }
             }
-            double safe = CometRules.Shipped.SafeDistance(tuning.CometSizeMultiplier * LargestSiteMoles, tuning);
-            if (tuning.DiscRadiusMetres / 2.0 < safe || tuning.DiscRadiusMetres / 2.0 > safe + 100.0)
-            {
-                return string.Format(c, "half the disc, {0} m, is not the biggest rocket comet's safe distance, {1:0} m, rounded up to the next 100 m", tuning.DiscRadiusMetres / 2.0, safe);
-            }
             if (Math.Abs(tuning.OrbitSeconds - OrbitRealSeconds(PhobosPeriodDays, MarsPeriodDays, MarsTimeScale)) > 1.0)
             {
                 return "the orbit is not as long as Phobos's on Mars";
@@ -877,9 +659,9 @@ namespace TerraformingReloaded.Comets
                 return "the orbit is not tilted enough to pass overhead on every shipped world";
             }
             double fall = FallSeconds(EntrySpeed, ReEntryMetres, MarsGravity);
-            if (Math.Abs(tuning.EntryWindowSeconds - fall) > 1.0 || Math.Abs(tuning.CorrectionMetresPerDeltaV - tuning.EntryWindowSeconds / 2.0) > 1e-9)
+            if (Math.Abs(tuning.EntryWindowSeconds - fall) > 1.0)
             {
-                return string.Format(c, "the fall is not a rocket's from re-entry on Mars ({0:0.0} s), or the steering per m/s is not half of it", fall);
+                return string.Format(c, "the fall is not a rocket's from re-entry on Mars ({0:0.0} s)", fall);
             }
             CometRules wave = CometRules.Shipped;
             double strongest = WaveReach(wave, 1e6, 10000.0);
@@ -906,104 +688,27 @@ namespace TerraformingReloaded.Comets
             {
                 return scale;
             }
-            // The disc follows the planet's size where K makes the biggest comet bigger, and keeps its own
-            // derivation there: half the disc is the biggest rocket comet's safe distance, rounded up. Where
-            // K is no bigger than at Standard it stays the setting, so every landing stays as easy to see.
-            foreach (double size in new[] { 0.01, StandardPlanetSize, 0.25, 1.0 })
+            // The landing area reaches the game's world extent, and that is far enough: from a base anywhere on a
+            // shipped map, the biggest rocket comet on a Long planet can be thrown to where its window-breaking wave
+            // spares that base, and still come down inside it.
+            double longest = rules.SizeMultiplier(tuning.CometSizeMultiplier, 0.25) * LargestSiteMoles * tuning.GasArrivingShare;
+            double spares = CometRules.Shipped.RocksReachMetres(longest, tuning);
+            if (FireControl.ShippedMapHalfMetres + spares > tuning.LandingExtentMetres)
             {
-                double disc = rules.DiscRadiusAt(tuning.DiscRadiusMetres, ReferenceCurvature, tuning.CometSizeMultiplier, size, tuning);
-                double biggest = rules.SizeMultiplier(tuning.CometSizeMultiplier, size) * LargestSiteMoles;
-                double safeThere = CometRules.Shipped.SafeDistance(biggest, tuning);
-                bool grows = rules.SizeMultiplier(tuning.CometSizeMultiplier, size) > rules.SizeMultiplier(tuning.CometSizeMultiplier, StandardPlanetSize);
-                if (grows ? disc / 2.0 < safeThere || disc / 2.0 > safeThere + 100.0 : Math.Abs(disc - tuning.DiscRadiusMetres) > 1e-9)
-                {
-                    return string.Format(c, "at planet size {0} the disc is {1:0} m: half of it is not the biggest rocket comet's safe distance there ({2:0} m) rounded up, or it is not the setting where K is no bigger than at Standard",
-                        size, disc, safeThere);
-                }
-            }
-            if (!(rules.DiscRadiusAt(tuning.DiscRadiusMetres, ReferenceCurvature, tuning.CometSizeMultiplier, 0.25, tuning) > tuning.DiscRadiusMetres + 300.0))
-            {
-                return "the disc does not grow on a Long planet, where K makes the biggest comet's safe distance pass half the setting";
-            }
-            if (Math.Abs(rules.DiscRadiusAt(tuning.DiscRadiusMetres, 0.45, tuning.CometSizeMultiplier, 0.25, tuning)
-                    - rules.DiscRadiusAt(tuning.DiscRadiusMetres, ReferenceCurvature, tuning.CometSizeMultiplier, 0.25, tuning) * ReferenceCurvature / 0.45) > 1e-9)
-            {
-                return "the disc that follows the planet's size does not then shrink with the world's curvature";
+                return string.Format(c, "the biggest rocket comet on a Long planet ({0:N0} mol) breaks windows out to {1:N0} m, so from a base at the map's edge it cannot land clear of it inside {2:N0} m",
+                    longest, spares, tuning.LandingExtentMetres);
             }
             return null;
         }
 
         /// <summary>
-        /// A comet brought down from orbit, on cases with known answers: the fuel a steer spends is the
-        /// rocket equation's for its Δv and the inverse of the reach; a target in reach is landed on, one out
-        /// of it is fallen short of along the line, an untracked burn lands at the sky point and spends
-        /// nothing; what an ice comet brings and what a mineral comet takes from the air.
+        /// What a comet brought down brings and takes, on cases with known answers: an ice comet's gas
+        /// arriving at its share, and what a mineral comet takes from the air. Where it lands is
+        /// FireControl's (its own check).
         /// </summary>
         private static string CheckLanding(CelestialRules rules)
         {
             CultureInfo c = CultureInfo.InvariantCulture;
-            const double kg = TestFuelKgPerMole;
-            const double R = 5100.0;
-            const double comet = 18000.0;
-            const int engines = 2;
-            const double plenty = 20000.0;
-            const double perDv = 25.0;
-            const double window = 50.0;
-            double exhaust = EngineThrustNewtons / (EngineMolesPerSecond * kg);
-            double start = comet + EngineMassKg * engines + plenty * kg;
-            double windowFuel = engines * EngineMolesPerSecond * window;
-
-            // The steer's fuel: the whole reach spends what the reach came from; half of it, the rocket
-            // equation's for half the Δv, a little more than half the fuel, since the last fuel burnt pushes
-            // the least mass.
-            double reach = rules.ReachMetres(comet, engines, plenty, perDv, window, kg);
-            double whole = rules.SteerFuelMoles(comet, engines, plenty, reach, perDv, window, kg);
-            double half = rules.SteerFuelMoles(comet, engines, plenty, reach / 2.0, perDv, window, kg);
-            double halfBack = perDv * exhaust * Math.Log(start / (start - half * kg));
-            if (Math.Abs(whole - windowFuel) > 1e-6 * windowFuel || Math.Abs(halfBack - reach / 2.0) > 1e-9 * reach
-                || !(half > windowFuel / 2.0) || !(half < 0.51 * windowFuel))
-            {
-                return string.Format(c, "steering an 18 t comet with two engines its whole reach of {0:0.#} m spends {1:0.###} mol, expected the {2:0} mol its engines burn in the fall, or half the reach spends {3:0.###} mol, which is not the rocket equation's for half the delta-v",
-                    reach, whole, windowFuel, half);
-            }
-            double little = rules.ReachMetres(comet, engines, 360.0, perDv, window, kg);
-            if (Math.Abs(rules.SteerFuelMoles(comet, engines, 360.0, little, perDv, window, kg) - 360.0) > 1e-6
-                || rules.SteerFuelMoles(comet, engines, 360.0, 0.0, perDv, window, kg) != 0.0 || rules.SteerFuelMoles(comet, 0, 360.0, 100.0, perDv, window, kg) != 0.0
-                || rules.SteerFuelMoles(comet, engines, 360.0, 1e9, perDv, window, kg) > 360.0)
-            {
-                return "a reserve smaller than the engines burn in the fall is not all spent steering its whole reach, or a steer of nothing, or with no engines, spends fuel, or a steer spends more than there is";
-            }
-
-            // Where it lands: on a target in reach, short of one out of it along the line, at the sky point untracked.
-            GroundPoint sky = rules.SkyPoint(0.0, 0.0, 1.0, 0.0, 0.0, R);
-            GroundPoint near = new GroundPoint(sky.X + 0.6 * reach * 0.8, sky.Z + 0.6 * reach * 0.6);
-            GroundPoint far = new GroundPoint(sky.X, sky.Z + 10000.0);
-            Descent onTarget = rules.Descend(sky, near, 0.0, 0.0, R, comet, engines, plenty, perDv, window, kg);
-            Descent shortOf = rules.Descend(sky, far, 0.0, 0.0, R, comet, engines, plenty, perDv, window, kg);
-            Descent untracked = rules.Descend(sky, null, 0.0, 0.0, R, comet, engines, plenty, perDv, window, kg);
-            Descent engineless = rules.Descend(sky, near, 0.0, 0.0, R, comet, 0, plenty, perDv, window, kg);
-            double nearSpent = rules.SteerFuelMoles(comet, engines, plenty, 0.6 * reach, perDv, window, kg);
-            if (Math.Abs(onTarget.Land.X - near.X) > 1e-9 || Math.Abs(onTarget.Land.Z - near.Z) > 1e-9 || Math.Abs(onTarget.Steered - 0.6 * reach) > 1e-9
-                || Math.Abs(onTarget.FuelSpent - nearSpent) > 1e-9 || Math.Abs(onTarget.FuelLeft - (plenty - nearSpent)) > 1e-9 || Math.Abs(onTarget.Reach - reach) > 1e-9)
-            {
-                return string.Format(c, "a target {0:0.#} m from the sky point, in reach, is not landed on with the fuel that steer takes: lands ({1:0.###}, {2:0.###}), steered {3:0.###} m on {4:0.###} mol",
-                    0.6 * reach, onTarget.Land.X, onTarget.Land.Z, onTarget.Steered, onTarget.FuelSpent);
-            }
-            if (Math.Abs(shortOf.Land.X - sky.X) > 1e-9 || Math.Abs(shortOf.Land.Z - (sky.Z + reach)) > 1e-9 || Math.Abs(shortOf.Steered - reach) > 1e-9
-                || Math.Abs(shortOf.FuelSpent - windowFuel) > 1e-6 * windowFuel)
-            {
-                return "a target out of reach is not fallen short of by the reach along the line from the sky point, spending all the engines burn in the fall";
-            }
-            if (untracked.Land.X != sky.X || untracked.Land.Z != sky.Z || untracked.Steered != 0.0 || untracked.FuelSpent != 0.0 || untracked.FuelLeft != plenty
-                || Math.Abs(untracked.Reach - reach) > 1e-9 || engineless.Land.X != sky.X || engineless.Land.Z != sky.Z || engineless.FuelSpent != 0.0)
-            {
-                return "an untracked burn, or a comet with no engines, does not land at the sky point with all its fuel";
-            }
-            Descent edge = rules.Descend(new GroundPoint(5000.0, 0.0), new GroundPoint(9000.0, 0.0), 0.0, 0.0, R, comet, engines, plenty, perDv, window, kg);
-            if (Math.Abs(edge.Land.X - R) > 1e-9 || Math.Abs(edge.Land.Z) > 1e-9 || Math.Abs(edge.Steered - reach) > 1e-9)
-            {
-                return "a steer toward a target past the disc does not stop at the disc's edge, having burnt for its whole reach";
-            }
 
             // What reaches the planet.
             double[] gas = { 1000.0, 500.0, 0.0 };
@@ -1507,34 +1212,6 @@ namespace TerraformingReloaded.Comets
         {
             X = x;
             Z = z;
-        }
-    }
-
-    /// <summary>A comet brought down, by <see cref="CelestialRules.Descend"/>. A plain struct: net472 has no IsExternalInit.</summary>
-    public readonly struct Descent
-    {
-        /// <summary>Where it lands.</summary>
-        public readonly GroundPoint Land;
-
-        /// <summary>The most its fuel could have moved the landing, in metres.</summary>
-        public readonly double Reach;
-
-        /// <summary>How far the burn moved it toward the target, in metres: the reach or the whole gap, 0 untracked.</summary>
-        public readonly double Steered;
-
-        /// <summary>Moles of fuel the steering burnt.</summary>
-        public readonly double FuelSpent;
-
-        /// <summary>Moles of fuel still aboard as it falls.</summary>
-        public readonly double FuelLeft;
-
-        public Descent(GroundPoint land, double reach, double steered, double fuelSpent, double fuelLeft)
-        {
-            Land = land;
-            Reach = reach;
-            Steered = steered;
-            FuelSpent = fuelSpent;
-            FuelLeft = fuelLeft;
         }
     }
 

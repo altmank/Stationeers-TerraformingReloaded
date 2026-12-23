@@ -58,6 +58,7 @@ if ((Get-CimInstance Win32_ComputerSystem).Model -ne 'Virtual Machine') {
     Write-Host 'BLOCKED: Stage8\run.ps1 starts the game, and this is the host, not a VM rig. Run it in a VM rig. Game not started.'
     exit 1
 }
+. (Join-Path (Split-Path $PSScriptRoot) 'SteamGuard.ps1')
 $repo = Split-Path (Split-Path $PSScriptRoot)
 $serverDir = Join-Path $Root 'server'
 $serverData = Join-Path $Root 'server-data'
@@ -65,6 +66,7 @@ $clientDir = Join-Path $Root 'client'
 $clientData = Join-Path $Root 'client-data'
 $serverExe = Join-Path $serverDir 'rocketstation_DedicatedServer.exe'
 $clientExe = Join-Path $clientDir 'rocketstation.exe'
+$noSteamDir = Join-Path $clientDir 'BepInEx\plugins\TRStage8NoSteam'
 $lock = Join-Path $Root 'stage8.lock'
 $station = 'trstage8'
 if (-not $Out) { $Out = Join-Path $Root ('runs\' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
@@ -107,6 +109,8 @@ function Assert-Preflight {
         throw 'This runs in session 0 (ssh or a service), where the client draws nothing. Start it in the desktop session with tools\Stage8\task.ps1.'
     }
     foreach ($exe in $serverExe, $clientExe) { if (-not (Test-Path $exe)) { throw "Missing $exe. Run tools\Stage8\setup.ps1 first." } }
+    Assert-SteamQuiet 'before the run'
+    if (-not (Test-Path (Join-Path $noSteamDir 'TRStage8NoSteam.dll'))) { throw "The client copy has no TRStage8NoSteam plugin, which keeps it off Steam. Run tools\Stage8\setup.ps1 -SkipServer again." }
     if (Test-Path $lock) {
         $held = 0
         [int]::TryParse(((Get-Content $lock -ErrorAction SilentlyContinue) | Select-Object -First 1), [ref]$held) | Out-Null
@@ -238,7 +242,28 @@ function Restore-Cookies {
 
 function Clear-Env { foreach ($k in $envKeys) { Remove-Item "Env:$k" -ErrorAction SilentlyContinue } }
 
+# No launch of this run may register with Steam (tools/SteamGuard.ps1): read before every launch and every 2 s
+# while waiting. task.ps1 reads it too, from ssh, and leaves steam.tripped in the run's folder when it finds a game.
+function Assert-NoSteamNow([string]$when) {
+    $tripped = Join-Path $Out 'steam.tripped'
+    if (Test-Path $tripped) {
+        $seen = (Get-Content $tripped) -join ' '
+        if (-not $SteamGuard.Tripped) { $SteamGuard.Tripped = "task.ps1: $seen" }
+        throw "task.ps1 saw Steam report a game running and stopped this run's games: $seen"
+    }
+    Assert-SteamQuiet $when
+}
+
+# The client copy's TRStage8NoSteam plugin, built here, so the run always has this checkout's.
+function Install-NoSteam {
+    dotnet build (Join-Path $PSScriptRoot 'NoSteam\NoSteam.csproj') -c Release -p:GameDir="$clientDir" --nologo -v quiet
+    if ($LASTEXITCODE -ne 0) { throw 'NoSteam plugin build failed.' }
+    New-Item -ItemType Directory -Force -Path $noSteamDir | Out-Null
+    Copy-Item (Join-Path $PSScriptRoot 'NoSteam\bin\Release\TRStage8NoSteam.dll') $noSteamDir -Force
+}
+
 function Start-Server([string]$phase) {
+    Assert-NoSteamNow "before the server ($phase) launch"
     Remove-Item (Join-Path $serverDir 'BepInEx\LogOutput.log') -ErrorAction SilentlyContinue
     Clear-Env
     Write-ModConfig $serverData
@@ -327,6 +352,7 @@ function Start-ClientArmed([string]$phase) {
         $deadline = (Get-Date).AddMinutes($ArmMinutes)
         while ((Get-Date) -lt $deadline) {
             Start-Sleep -Seconds 2
+            Assert-NoSteamNow "while the client ($phase) loads"
             if (Test-Path (Join-Path $Out 'client.armed')) { Say "client ($phase) through mod loading"; return }
             if (Test-Path (Join-Path $Out 'client.failed')) { throw "The client driver stopped: $((Get-Content (Join-Path $Out 'client.failed')) -join ' | ')" }
             if ($script:client.HasExited) { break }
@@ -342,6 +368,7 @@ function Start-ClientArmed([string]$phase) {
 }
 
 function Start-Client([string]$phase) {
+    Assert-NoSteamNow "before the client ($phase) launch"
     Remove-Item (Join-Path $clientDir 'BepInEx\LogOutput.log') -ErrorAction SilentlyContinue
     Clear-Env
     Write-ModConfig $clientData
@@ -373,6 +400,7 @@ function Wait-For([string[]]$files, [int]$seconds, [string]$what, [object[]]$ali
     $last = Get-Date
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 2
+        Assert-NoSteamNow "while waiting for $what"
         foreach ($role in 'server', 'client') {
             $failed = Join-Path $Out "$role.failed"
             if (Test-Path $failed) { throw "The $role driver stopped: $((Get-Content $failed) -join ' | ')" }
@@ -481,16 +509,17 @@ function Judge-Logs {
 }
 
 $expected = @(
-    'server up', 'server no falling rocks', 'server sees the client', 'server set up', 'server sky body', 'server burn A', 'server suit damage A',
+    'server up', 'server no falling rocks', 'server sees the client', 'server set up', 'server sky body', 'server link A', 'server burn A', 'server suit damage A',
     'server saw the push A', 'server zone pass A', 'server console via serverrun', 'server console site', 'server console no suit damage', 'server saw the push B',
     'server fall saved', 'server fall back after load', 'server landed at the saved clock',
     'client joined', 'client planet sync', 'client host settings', 'client shared clock', 'client comet list', 'client rocket map icon', 'client sky body',
-    'client map motherboard icons', 'client fall A', 'client impact event A', 'client pushed A', 'client suit damage A', 'client structures', 'client sky dim',
+    'client burn and map motherboard icon', 'client fall A', 'client impact event A', 'client pushed A', 'client suit damage A', 'client structures', 'client sky dim',
     'client console event', 'client console straight ahead', 'client pushed B', 'client joined late', 'client late join', 'client joined again',
     'client fall after rejoin', 'client impact after rejoin', 'client stood A', 'client stood B',
     'server mods and paths make', 'server mods and paths load', 'client mods and paths first', 'client mods and paths late', 'client mods and paths rejoin',
     'server mod live', 'client mod live', 'server warning A', 'client warning A', 'client show drawn A', 'client thrown A', 'client thrown B',
-    'server suit line A', 'server suit line once', 'server console site line', 'server late site line', 'client late show line', 'server landed line', 'no errors'
+    'server suit line A', 'server suit line once', 'server console site line', 'server late site line', 'client late show line', 'server landed line', 'no errors',
+    'no Steam', 'client no Steam first', 'client no Steam late', 'client no Steam rejoin'
 )
 
 function Write-Verdict([string]$problem) {
@@ -499,9 +528,9 @@ function Write-Verdict([string]$problem) {
         $lines += @(Get-Content $f.FullName | Where-Object { $_ -match 'Stage8: (server|client) judged ' } | ForEach-Object { $_ -replace '^.*?Stage8: ', 'Stage8: ' })
     }
     # The drivers' own unbuffered copies: a game stopped by its PID can lose the end of LogOutput.log.
-    foreach ($role in 'server', 'client') {
-        $copy = Join-Path $Out "$role-judged.txt"
-        if (Test-Path $copy) { $lines += @(Get-Content $copy | Where-Object { $_ -match '^judged ' } | ForEach-Object { "Stage8: $role $_" }) }
+    foreach ($copy in @(@('server', 'server-judged.txt'), @('client', 'client-judged.txt'), @('client', 'client-nosteam.txt'))) {
+        $path = Join-Path $Out $copy[1]
+        if (Test-Path $path) { $lines += @(Get-Content $path | Where-Object { $_ -match '^judged ' } | ForEach-Object { "Stage8: $($copy[0]) $_" }) }
     }
     $lines = @($lines | Select-Object -Unique)
     $lines += @($script:judged)
@@ -540,6 +569,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Mod build failed.' }
         dotnet build (Join-Path $PSScriptRoot 'Stage8.csproj') -c Release -p:GameDir="$clientDir" --nologo -v quiet
         if ($LASTEXITCODE -ne 0) { throw 'Stage8 driver build failed.' }
+        Install-NoSteam
         $kit = Join-Path $Out 'kit'
         $ModPackage = Join-Path $kit 'mod'; $DriverPackage = Join-Path $kit 'driver'
         New-Item -ItemType Directory -Force -Path (Join-Path $ModPackage 'About'), (Join-Path $DriverPackage 'About') | Out-Null
@@ -607,6 +637,9 @@ finally {
     Remove-Item (Join-Path $Root 'server.pid'), (Join-Path $Root 'client.pid') -ErrorAction SilentlyContinue
     Restore-Cookies
     Clear-Env
+    $taskTrip = Join-Path $Out 'steam.tripped'
+    if ((Test-Path $taskTrip) -and -not $SteamGuard.Tripped) { $SteamGuard.Tripped = "task.ps1: $((Get-Content $taskTrip) -join ' ')" }
+    Add-Judged 'no Steam' ((-not $SteamGuard.Tripped) -and $SteamGuard.Reads -gt 0) $(if ($SteamGuard.Tripped) { "Steam reported a game running, $($SteamGuard.Tripped)" } else { "Steam's RunningAppID read $($SteamGuard.Reads) times, before every launch and every 2 s while one ran, in every user hive readable here: 0 every time" })
     try { $ok = Write-Verdict $problem } catch { Say "verdict: $($_.Exception.Message)" }
     if ($script:locked) { Remove-Item $lock -ErrorAction SilentlyContinue }
     Set-Content -Path $finished -Value $(if ($ok) { 'OK' } else { 'FAILED' })

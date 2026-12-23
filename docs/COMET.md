@@ -62,16 +62,41 @@ exception: its fall is saved, and its event is made again at the load (below, an
 
 The host picks the impact point. It starts from where the host is looking, turned by `turn=` if given, at
 `range=` if given. It must be at least the **safe distance** from every structure and every player in the
-world:
+world (0.24.0, `COMET-ROCKETS.md`, "Landing on and off the map"):
 
-- safe distance = 1,500 m + 500 m x the comet's scale (`CometRules.Scale`, the log scale the 0.16 show was drawn at),
-  and never less than 1.25 times the larger of the drawn fireball and ground zero (`CometRules.SafeDistance`), so
-  nobody stands in what is drawn burning or in what the impact destroys (0.22.0): 1,750 m at 1e4 mol, 2,000 m at
-  1e5, 2,250 m at 1e6, 2,500 m at 1e7; from 1.97e7 mol the fireball sets it, 3,276 m at 3.6e7, 4,929 m at 1e8,
-  12,382 m from 1e9 up;
+- safe distance = the falling rocks' reach (`DebrisRadiusFactor` times ground zero, where the wave falls to the
+  200 kPa the weakest window takes), and never less than 1.25 times the larger of the drawn fireball and ground
+  zero (`CometRules.SafeDistance`): nothing breaks there, no rock comes down, no suit is damaged (that starts above
+  200 kPa) and nobody stands in what is drawn burning or in what the impact destroys. 283 m at 1e4 mol, 610 m at
+  1e5, 1,315 m at 1e6, 2,833 m at 1e7, 4,342 m at 3.6e7, 6,104 m at 1e8, 13,150 m from 1e9 up. The rocks' reach
+  is 1.33 (1e9) to 2.86 (1e4) times the drawn fireball, so with the shipped zones it sets the distance at every size.
+  Until 0.24.0 it was at least 1,500 m + 500 m x the comet's 0.16 log scale, which landed small comets out of sight
+  and let a 1e7 comet's wave break windows at its safe distance;
+- **seen**: the terrain is drawn lower by 0.001 x ((d - 144) x curvature)^2, so from a standing player's eye
+  (1.8 m) the top of the fireball, its largest radius H, is above the drawn ground out to
+  144 + sqrt(1.8 / k) + sqrt(H / k), k = 0.001 x curvature^2 (`CometRules.SeenMetres`); a world drawn flat sees
+  everything;
+- `range=` is honoured from the safe distance out to where the fireball is seen: nearer comes out to the safe
+  distance, further comes in to where it is seen, and the reply says which;
+- where the safe distance is past where the fireball is seen, safety wins: it lands at the safe distance and the
+  reply says its fireball is below the horizon from here and only its cloud will show;
 - if the point is too close to anything, it moves outward along the same bearing, then tries other bearings,
-  until it fits;
-- a `range=` that is too close is moved out, and the reply says so.
+  until it fits, out to 20 km; landing past where its fireball is seen, the reply says so;
+- a **preview** with `range=` lands there as asked, 300 m to 20 km, with no safe-distance search and no approach
+  check: it does nothing that reaches anything (no zones, no push, no suit damage, no gas). A preview with no
+  `range=` lands where the real comet would.
+
+| Comet | Safe distance | Fireball seen to: Mars, Venus | Vulcan | Moon, Mimas | Europa |
+|---|---|---|---|---|---|
+| 1e4 mol | 283 m | 1,335 m | 938 m | 859 m | 1,573 m |
+| 1e5 mol | 610 m | 1,949 m | 1,347 m | 1,227 m | 2,310 m |
+| 1e6 mol | 1,315 m | 2,922 m | 1,996 m | 1,811 m | 3,477 m |
+| 1e7 mol | 2,833 m | 4,463 m | 3,024 m | 2,736 m: out of sight | 5,327 m |
+| 3.6e7 mol | 4,342 m | 5,683 m | 3,837 m: out of sight | 3,468 m: out of sight | 6,791 m |
+| 1e8 mol | 6,104 m | 6,907 m | 4,653 m: out of sight | 4,202 m: out of sight | 8,260 m |
+| 1e9 mol | 13,150 m | 10,780 m: out of sight | 7,235 m: out of sight | 6,526 m: out of sight | 12,907 m: out of sight |
+
+Calculated from the wave and yield laws (`tools/PatchCheck` prints the safe distances), not measured.
 
 The approach path is checked for the same distance, so the comet never passes low over a base.
 
@@ -84,20 +109,13 @@ Its peak overpressure there, in kPa:
 dP(d) = 400 x (moles / 1e7)^(2/3) x (2000 / d)^2
 ```
 
-That gives, at the safe distance (where the nearest base is at most):
-
-| Comet | Safe distance | dP there | Breaks |
-|---|---|---|---|
-| 1e5 mol, small | 2,000 m | 19 kPa | nothing |
-| 1e6 mol, medium | 2,250 m | 68 kPa | nothing |
-| 1e7 mol, large | 2,500 m | 256 kPa | 200 kPa windows and glass doors |
-| 1e8 mol, huge | 4,929 m | 306 kPa | also composite walls (300) |
-| 1e9 mol, largest | 12,382 m | 225 kPa | 200 kPa windows and glass doors |
-
-Reinforced windows and walls (8,000 kPa and up) hold against every comet at the safe distance. A base
-further away than the nearest allowed point gets less: the peak falls with the square of the distance. Until
-0.22.0 the safe distance was the log scale's alone and the two largest rows read 2,750 m (982 kPa: also shutters
-and hatches) and 3,000 m (3,830 kPa: also airlocks); the drawn fireball then covered the nearest allowed point.
+At the safe distance (where the nearest base is at most) the wave peaks at 199.3 kPa for every size, since the
+safe distance and the wave both go as the cube root of the moles: just under the 200 kPa the weakest window takes,
+so nothing breaks there, and a player outdoors is pushed 6 to 12 m/s (section 5) but not hurt. A base further away
+gets less: the peak falls with the square of the distance. From 0.22.0 to 0.23.1 the safe distance was 1,500 m +
+500 m x the 0.16 log scale, at least 1.25 times the drawn fireball: 19 kPa at 1e5 mol's 2,000 m, 68 at 1e6's 2,250 m,
+256 kPa (windows broken) at 1e7's 2,500 m and 306 kPa (composite walls too) at 1e8's 4,929 m. Before 0.22.0 the two
+largest rows read 2,750 m (982 kPa) and 3,000 m (3,830 kPa), the drawn fireball over the nearest allowed point.
 
 This is a game rule, not a physical model. A real blast of this energy at these distances is a few kPa, and
 the game's windows take 200. It also ignores the planet's air, so a thin-aired Mars feels it as much as Venus
@@ -153,7 +171,7 @@ drawn as strongly as its share. A mixed comet shows several at once.
 | Reaction | When | What it looks like |
 |---|---|---|
 | Steam | water or ice in the comet | a white condensation dome flashes out with the shock, then a white billowing column, less fire |
-| Burning | fuel (volatiles, hydrogen, hydrazine) meets oxidiser (oxygen or nitrous oxide, from the comet or the planet's air) | a second, larger fireball a second or two after impact, rolling orange-red flame, a longer glow, more light |
+| Burning | fuel (volatiles, hydrogen, hydrazine) meets oxidiser (oxygen or nitrous oxide, from the comet or the planet's air) | a second fire rolling up inside the first a second or two after impact, redder and slower to cool, a longer glow, more light |
 | Dry ice | carbon dioxide | a dense grey-white fog rolling out along the ground |
 | Toxic | pollutant, hydrochloric acid | a sickly yellow-green haze that settles low and lingers |
 | Ionised | nitrogen, helium, inert gases | an electric blue-violet shimmer in the cloud, a sharper flash |
@@ -166,7 +184,8 @@ Everything goes through the game's mixer, so the player's volume settings, pausi
 around the player all apply as for any game sound. How loud it is follows the wave's peak where the listener is
 when the show starts (`CometRules.Loudness`, 0.22.0): full where the wave throws a player (50 kPa), and below
 that as loudness goes with sound pressure, to the 0.6 (Stevens' power law: half as loud for every 10 dB less),
-never under a tenth. From the console safe distance a 1e4 comet is 0.26 as loud, 1e5 0.55, 1e6 and up full.
+never under a tenth. From the console safe distance every comet is heard in full: the wave there is 199 kPa, past the
+50 kPa that throws a player (0.22.0 to 0.23.1, at the older safe distance, a 1e4 comet was 0.26 as loud and 1e5 0.55).
 Two routes:
 
 - **Through the air** (the External group): roar, crack, boom, gust, glass. The air around the listener
@@ -389,14 +408,17 @@ sky.
 
 ## Comets brought down by rocket (0.21.0)
 
-A rocket at Entry brings a parked comet down with Deorbit (`COMET-ROCKETS.md`, "As built (stage 6)"). Its
-impact is this event, with these differences:
+A comet parked at Entry is brought down by a burn: a Satellite dish's (`COMET-ROCKETS.md`, "Ground fire control",
+0.23.0, and "Landing on and off the map", 0.24.0; a rocket's Deorbit until then, "As built (stage 6)"). Its impact
+is this event, with these differences:
 
-- **Where it lands** is the burn's landing. Section 2's safe distance, its search and its approach check are the
-  console command's alone: a rocket comet can land on a base, the player's own included (LU's decision).
-- **When**: the burn starts a fall of `EntryWindowSeconds`; the event starts 15 s before its end, so the comet
-  shows and lands as the console comet does, and every player was warned at the burn.
-- **The way in** is along the comet's bearing from the pad, outward, at the console comet's 24 degrees.
+- **Where it lands** is the burn's landing: where it was committed, moved by the throw since, on the map or in the
+  band past its edge. Section 2's safe distance, its search and its approach check are the console command's
+  alone: a rocket comet can land on a base, the player's own included (LU's decision).
+- **When**: the burn's end starts a fall of `EntryWindowSeconds`; the event starts 15 s before its end, so the
+  comet shows and lands as the console comet does, and every player was warned as it started to fall.
+- **The way in** is along the line from the commanding dish to the impact, outward, at the console comet's 24
+  degrees (0.24.0; along the impact's bearing from the pad until then).
 - **Its size** is the moles that reach the planet for an ice comet, and the moles of air it takes for a mineral
   comet, which shows no reaction.
 - **The gas** is not the show's: the fall delivers it on the host at its end, an ice comet's gas in and a mineral
@@ -529,8 +551,21 @@ root of the gravity, so on the Moon they fly 1.5 times as long as on Mars.
   show's bounds: out to the largest of 1.6 times the cap's half-width, 1.2 times the dust's reach and 1.05
   times the rocks', up to the cloud's top plus 0.6 times the cap's half-width, plus the drawn drop at the
   impact and the eye's height above it. During the approach it also covers 1.3 times the distance to the
-  comet's start. Restored when the show ends, as before. `CometYield.Check` holds it past the farthest
+  comet's start. Restored when the show ends or cannot be drawn. `CometYield.Check` holds it past the farthest
   corner for every size from the safe distance, from 5,100 m and from 20 km, with and without the drop there.
+- **The sky behind it stays the game's.** The planets, moons and star are drawn by the game's background
+  camera into the pixels the main camera leaves empty, and the main camera's deferred scattering pass
+  (`AtmosphericScatteringDeferred`) puts every empty pixel at the far clip: its frustum corners scale with
+  `farClipPlane`, and its shader's skip for the sky never fires. So the raised far clip scattered the sky as
+  tens of kilometres deep and faded the bodies out. Decision (0.23.1): the far clip is still raised, and for
+  the show's length that one pass reads a copy of the depth in which everything past the ground far clip
+  stands at it (`CometSkyDepth`); the sky reads as unmodded, the ground nearer than that as it is, and the
+  show, drawn after the pass, is untouched. Rejected: not raising it (a flat plane cuts the cloud at 2,500 m);
+  a second camera for the far show under the main one (the pass then veils it as it veils the sky bodies,
+  with a seam where the two cameras meet); turning the scattering off while it is raised, as the game's
+  orbital view does (the whole world's look jumps at first sight). The orbital view keeps the far clip it
+  finds when the player climbs past 1,000 m and puts it back on the way down, so a show that ends while it
+  is active hands it the ground far clip instead of the raised one.
 - The drawn frame still applies: the cap and the fireball are drawn in frames of their own (`Cap`, `Ball`)
   that climb with the cloud inside `TR Comet/Drawn/Impact`, so they move with the drawn ground as everything
   else there does.
@@ -541,12 +576,12 @@ The physical sizes above stay; what changed is how a near view of them reads. Se
 1e7 comet's fireball is wider than the view and its cloud is overhead, so the 0.16 drawing (many soft, evenly
 grey puffs, a base surge whose puffs grew to kilometres) read as a flat grey wall. `src/Comets/CometLook.cs`
 holds each layer as a share of the size it draws, so every comet keeps the same proportions, with fixed counts:
-a bigger comet is drawn with bigger puffs, not more of them. `CometArt` makes two new textures for it.
+a bigger comet is drawn with bigger puffs, not more of them. `CometArt` makes the textures for it.
 
 | Layer | Drawn as | Size | Count |
 |---|---|---|---|
-| Fireball | one camera-facing face, `FireballSheet`: a disc darker and redder toward its limb, broken into bright boiling cells with dark lanes, stepped through 16 frames a cycle (1.5 s, or half its growth time if longer) and turning slowly; white-hot while it grows, then orange, the comet's colours, dull red, fading as the cloud closes over it | radius from 0.2 R to R, 90 % grown by the end of the thermal pulse | 1 |
-| Boils | bulges off the face's edge, the same texture, coloured as the face is now | 0.3 to 0.55 R | 40 |
+| Fire | `FlameSheet` puffs, covering what is behind them, made anywhere inside 0.48 of the ball's radius and drifting out at most 0.05 of it over a life of 0.3 times the growth time (0.5 to 10 s), each turned and mirrored at random and bright when it wells up, darker as it dies; tinted by the ball's heat: past white while it grows, then yellow, orange and the comet's colours, a dull red, smoke; fed while it glows | 0.65 to 1.0 of the ball's radius across, growing 1.15 times; the ball's radius grows from 0.2 R to R, 90 % grown by the end of the thermal pulse | 70 |
+| Fire glow | the same puffs as added light, inside 0.3 of the ball's radius, fading faster than the fire, so the middle is brightest | 0.6 to 0.85 of the ball's radius | 24 |
 | Stem | `BillowSheet` puffs born at the root and climbing to the cap over their 60 s life, each grown evenly to the column's width where it is: 0.35 R at the root widening as the plume law gives | 0.7 to 1.05 of the column's diameter where they are | 260 |
 | Cap top | a ring of cloud (donut, middle at 0.5 and tube 0.32 of the cap's radius, lifted 0.1), sunlit: lighter shades of the gas bands | 0.3 to 0.48 of the cap's radius | 200 |
 | Cap underside | the same ring 0.14 lower, darker shades, its tint warm while the fireball glows below it and cooling with it | as the top | 150 |
@@ -564,6 +599,28 @@ a bigger comet is drawn with bigger puffs, not more of them. `CometArt` makes tw
   every texel: a crisp outline, a hard seam wherever two balls crossed, stepped at 128 texels a frame, and a
   jump where its frames wrapped. Seen at 2.5 km, where a puff spans most of the screen, that is the pile of
   balls the rig showed.
+- **Fire, not balls (0.22.6).** The 0.22 fireball was one camera-facing disc darker and redder toward its rim, as a
+  lit ball is, its edge falling from full to nothing over the outer 6 % of its radius, with forty smaller copies of
+  the same disc bulging off that edge: a ball ringed with balls, which read in play as orange balls rather than
+  fire. `FlameSheet` is drawn by `src/Comets/CometFlame.cs`, plain arithmetic with its own noise: a turbulent mass
+  hottest where it is thickest, its heat white through yellow, orange and red to soot, its edge pushed out into
+  lobes and licks by noise read round the circle and eaten into wisps by the turbulence, with no rim brighter or
+  darker than its heart and no outline. Seventy of them crossing at random turns make one mass of fire, and the
+  glow over its heart keeps the middle brightest as it cools. 128 texels a frame, 512 square with mipmaps, worked
+  out on a worker thread from the comet's first sight. The puffs are drawn in a frame scaled to the ball's radius
+  each frame (`Fire`, inside `Ball`), so a flame made when the ball was small grows with it.
+- **Drawn as far as its heat.** A layer of the fireball is drawn out to its reach, plus its drift, plus half its
+  widest puff grown as far out in the puff as the flame's texture holds 99 % of its opacity (0.81 of the puff's
+  half-width): for the fire 0.48 + 0.05 + 0.5 x 1.0 x 1.15 x 0.81 = 0.997 of the ball's radius, whose largest is
+  R, the heat zone (`CometLook.DrawnFireballShare`). The glow reaches 0.72 and a burning comet's second fire 0.94.
+  `CometLook.Check` holds the fire between 0.95 and 1 of the radius and every layer inside 1, from the texture it
+  measures, so a flame redrawn larger fails the build; the 0.22 boils reached 1.18. The safe distance's 1.25
+  margin is held against the same share (`CometRules.Check`).
+- **The column's glow and the cap's** are drawn with the same flame, in fire colours rather than white, and fed no
+  faster than their limits hold (0.22 fed both past their limits of 80: the cap's ten a second for puffs living
+  15 s at 1e7 mol and longer above it, the column's twenty a second for puffs living 4.5 s).
+- **Thrown rocks and their rain** are drawn stretched along their flight, by three of their widths at their
+  launch or falling speed, so each reads as a streak of glowing rock on its trail rather than a ball.
 - **Puffs blend.** A cloud puff is drawn at 0.55 over the middle of its life (0.16: 0.95, fading over the whole
   of it), in over its first 8 to 10 % and out from 60 %. At its middle that is 0.45 opaque at night and 0.58 in
   full day, where 0.16's was 0.81 and fully opaque, so the puff behind still shows through and where many lie behind
@@ -607,19 +664,21 @@ a bigger comet is drawn with bigger puffs, not more of them. `CometArt` makes tw
   comets from 1e3 to 1e9 mol seen from 100 m to 20 km, that the overlay is 0.6 or more, the core 1 or more and the
   light 6 or more for at most 0.3 s each, and that the thermal pulse never reaches 0.6: the ground reads through
   everything after the first few tenths of a second. These thresholds are the look's own, not measured.
-- **Particles.** The cloud's layers hold 1,030 between them (0.16: 2,560), the head's 1,800 and the rest at their
-  largest 1,050, so the cap of 6,000 never has to shrink a system.
+- **Particles.** The fireball's and the cloud's layers hold 1,084 between them (0.16: 2,560; 0.22: 1,031, with a
+  fireball of one face and forty boils where it now has seventy flames and twenty-four of glow), the head's 1,800
+  and the rest at their largest 1,050, so the cap of 6,000 never has to shrink a system.
 - **Logged.** Each event logs its layers at full size (count, puff sizes, reach, screen share) and every system's
   particle limit, and at 0.5 s, the fireball's growth time, 5, 30, 120 and 300 s after the impact: the
-  fireball's radius, height and heat, the stem's length and widths and how fast its puffs climb, the cap's height,
+  fireball's radius, how far out its fire is drawn, its height and heat and the flames alive, the stem's length and widths and how fast its puffs climb, the cap's height,
   width and underside warmth, the flash, the light, the sky's dimming and the live particle count.
 
 ### Cost
 
 - **Per frame:** the same systems as 0.16, plus a handful of shape lengths, radii and start sizes set each
   frame for the stem and the cap, and the far clip. No per-tick work and nothing that grows with the size.
-- **Particles:** the cap of 6,000 across the show is unchanged; the cloud is drawn with 1,030 puffs where 0.16
-  used 2,560 (see "The look"), and the dry ice, toxic and ionised layers with 200, 160 and 200.
+- **Particles:** the cap of 6,000 across the show is unchanged; the fireball and the cloud are drawn with 1,084
+  puffs where 0.16 used 2,560 (see "The look"), and the second fire, dry ice, toxic and ionised layers with 90,
+  200, 160 and 200.
 - **Overdraw:** every puff in an element is sized to that element, with fewer and larger puffs than 0.16, so a
   pixel the cloud covers is covered by fewer layers, and no puff of the stem, the cap or the surge covers more
   than its share of the screen however near it passes. What a bigger show adds is the share of the
@@ -627,8 +686,15 @@ a bigger comet is drawn with bigger puffs, not more of them. `CometArt` makes tw
   screen. Puffs hundreds of metres across turn more slowly, and fade into the ground over a tenth of their
   size rather than the art's 30 m. The show logs its frame time, mean and worst, at its end, and the rig's log
   carries the line.
+- **The fire's overdraw** is bounded: its puffs and its glow's, at their largest, draw at most 36 times the
+  fireball's disc in quads (`CometLook.FireFill`, held to 40 by the check), about 22 times on average; the 0.22
+  face and boils drew at most 6.9. That is what fire as one churning mass costs over the screen the fireball
+  covers, while it glows: until its heat falls to 0.05, about 50 s after a 1e7 impact, fed in full for the first
+  30 s of that. No flame covers more than 0.8 of the screen however near. A burning comet's second fire draws at
+  most 80 puffs of its own, as the 0.22 one did, now no farther out than the first.
 - **The puff's texture:** 768 by 768 with mipmaps, 3.1 MB, against 0.16's 512 by 512 without, 1 MB. Made once
-  a session, on a worker thread, so the frame the cloud first appears in does not wait for it.
+  a session, on a worker thread, so the frame the cloud first appears in does not wait for it. The flame's is
+  512 by 512 with mipmaps, 1.4 MB, made the same way, where the 0.22 fireball's was 512 by 512 without, 1 MB.
 - **Length:** 345 s from first sight, against 115. A second console comet waits until then; the event in force
   already lasted until 330 s after the impact.
 
@@ -644,13 +710,18 @@ a bigger comet is drawn with bigger puffs, not more of them. `CometArt` makes tw
   zone) full grown at t, flash peak, cloud top, cap across, dust, rocks, show s after the impact, head scale;
   the show ends s after first sight`; the show's own line adds the far clip it set.
 - `CometLook.Check` runs at load beside the yield's, chained into the same verdict, and in `tools/PatchCheck`,
-  which hands it fourteen wrong looks it must catch: a flash fading over a second, a thermal pulse that holds the
+  which hands it twenty-five wrong looks it must catch: a flash fading over a second, a thermal pulse that holds the
   view white, stem puffs half as wide again as the stem, a surge whose puffs may fill the screen, cap puffs
   drawn from the fireball rather than the cap, cloud puffs as opaque as 0.16's, a puff cut out as a disc, a puff
   full to its rim with nothing eaten from its edge, a puff lit from below, a puff whose frames jump where they
   wrap, a cloud that fades over the show's last 90 s, a stem and cap fed past their limits as 0.22.2 fed them,
-  a cloud fed at half of what its limits hold, and a cap opened with half its limit at once. PatchCheck prints the layers at 1e5, 1e7 and 1e9 mol
-  and what it measures of the puff.
+  a cloud fed at half of what its limits hold, a cap opened with half its limit at once; and for the fireball,
+  the 0.22 face (a disc darker toward its rim with a hard edge), a flame that is a round glow, a flame with no
+  tongues and nothing eaten from its edge, a flame one heat throughout, a flame hotter at its rim than its heart,
+  a flame cut out with a hard edge, a flame whose frames jump where they wrap, fire drawn past the heat zone as
+  the 0.22 boils were, fire drawn as a ball well inside it, fire fed on after it has cooled to smoke, and fire
+  drawn with three times the flames. PatchCheck prints the layers at 1e5, 1e7 and 1e9 mol, what it measures of
+  the puff and the flame, and how far out the fire is drawn.
 - The puff is measured at 64 texels a frame over all sixteen frames, against these, which are the look's own
   and not measured from anything: inside a fifth of its radius at least 0.75 opaque (shipped 0.86); from 90 %
   to 10 % of that over at least a third of the radius (0.36 to 0.71); nothing at the rim of its circle or
@@ -659,6 +730,14 @@ a bigger comet is drawn with bigger puffs, not more of them. `CometArt` makes tw
   at least 0.06 lighter than the bottom (0.24); at most 0.02 from one frame to the next (0.015) and no more than
   1.5 times that from the last to the first (0.012). One puff at its middle is at most 0.7 opaque in full day and
   at least 0.3 at night, and the cloud stands in full for the first 80 % of the show and is gone at its end.
+- The flame is measured the same way, against these, which are the look's own: inside a fifth of its radius at
+  least 0.7 opaque (shipped 0.86); from 90 % to 10 % of that over at least 0.3 of the radius (0.31 to 0.72; the
+  0.22 face 0.90 to 0.98); round it where it is half as opaque as its middle, its opacity varying by at least 0.3
+  of the mean there (0.39; a round glow 0.07, the flame with no tongues 0.19); nothing at the rim of its circle or
+  outside it; opacity changing by at most 12 per radius in all but the steepest 1 % of texels (7.3; the 0.22 face
+  18.7); at least 0.6 hot inside a quarter of its radius and 0.2 cooler at its edge, opacity-weighted (0.75 and
+  0.49), with the heart's heat varying by at least 0.04 (0.067); at most 0.035 from one frame to the next (0.028)
+  and no more than 1.5 times that from the last to the first (0.025).
 - `tools/CometShot` makes the scene's camera controller the game's instance before it puts a sun in. Without it
   the sky's per-frame rebuild (`AtmosphericScattering.ManagerUpdate`, which reads the main camera's height
   through `CameraController.Instance`, set only off batch mode) threw every frame from the rig's sun on, before
@@ -680,4 +759,8 @@ a bigger comet is drawn with bigger puffs, not more of them. `CometArt` makes tw
 - `tools/CometShot` takes `-Times` items of the form `every=<s> until=<s>` with an optional `from=<s>` (for
   example `2,8,14,every=0.5 from=15 until=20,every=5 until=345`), and its timeout grows to the last shot;
   `-Fov` sets the camera's vertical field of view and `-Back` stands it that many metres further back along
-  its view. Both default to 0, which leaves the camera as it was.
+  its view. Both default to 0, which leaves the camera as it was. `-Near <m>` lands the comet that many metres in
+  front of the camera, which the console does not allow nearer than the safe distance: nearer than that, the
+  camera stands back along its view by the difference for the command and returns before the next frame, so the
+  comet lands in front of where the pictures are taken, on terrain already built there; farther, the command is
+  given `range=`. The impact's own line, `CometShot: impact at ... m from the camera`, says where it came down.

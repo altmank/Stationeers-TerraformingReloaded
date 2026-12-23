@@ -305,6 +305,10 @@ namespace TerraformingReloaded.LiveCheck
         // -CometDebug (CometDebug.cs): the same way.
         private object _cometDebug;
 
+        // -CometFireControl (CometFireControl.cs): the same way.
+        private object _cometFire;
+        private object _cometFireVanilla;
+
         // Comets are experimental and off by default; every comet scenario turns them on for its world once.
         private bool _cometsOn;
 
@@ -357,6 +361,15 @@ namespace TerraformingReloaded.LiveCheck
             if (Environment.GetEnvironmentVariable("TR_LIVECHECK_COMETDEBUG") != null)
             {
                 StartCometDebug();
+            }
+            string fire = Environment.GetEnvironmentVariable("TR_LIVECHECK_COMETFIRE");
+            if (fire == "vanilla")
+            {
+                StartCometFireVanilla();
+            }
+            else if (fire != null)
+            {
+                StartCometFire();
             }
             // Sample at the top of the planet tick: it runs on the simulation thread after the
             // previous tick's atmosphere workers have been joined and before this tick's start, so
@@ -549,6 +562,30 @@ namespace TerraformingReloaded.LiveCheck
         }
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private void StartCometFire()
+        {
+            _cometFire = CometFireCheck.FromEnvironment(Logger, RunCommand);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private void StepCometFire()
+        {
+            ((CometFireCheck)_cometFire).Step();
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private void StartCometFireVanilla()
+        {
+            _cometFireVanilla = CometFireVanilla.FromEnvironment(Logger);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private void StepCometFireVanilla()
+        {
+            ((CometFireVanilla)_cometFireVanilla).Step();
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private void StartCometLandVanilla()
         {
             _cometLandVanilla = CometLandVanilla.FromEnvironment(Logger);
@@ -682,7 +719,7 @@ namespace TerraformingReloaded.LiveCheck
             {
                 StepPlanetBurn();
             }
-            if ((_cometFlight ?? _cometActions ?? _cometSky ?? _cometLand ?? _cometZones) != null && !_cometsOn)
+            if ((_cometFlight ?? _cometActions ?? _cometSky ?? _cometLand ?? _cometZones ?? _cometFire) != null && !_cometsOn)
             {
                 _cometsOn = TurnCometsOn();
             }
@@ -721,6 +758,14 @@ namespace TerraformingReloaded.LiveCheck
             if (_cometDebug != null)
             {
                 StepCometDebug();
+            }
+            if (_cometFire != null)
+            {
+                StepCometFire();
+            }
+            if (_cometFireVanilla != null)
+            {
+                StepCometFireVanilla();
             }
             if (RainSave.Length > 0 && !_rainDone && GameManager.GameTickCount >= 15)
             {

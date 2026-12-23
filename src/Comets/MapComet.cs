@@ -94,9 +94,16 @@ namespace TerraformingReloaded.Comets
         /// </summary>
         public readonly double MarkFlown;
 
+        /// <summary>
+        /// Parked at Entry: the fuel its burns have spent that did not bring it down (docs/COMET-ROCKETS.md, "Ground
+        /// fire control"). A burn too short to bring it down is lost, and so is what it burnt.
+        /// </summary>
+        public readonly double EntrySpent;
+
         public MapComet(int id, MapCometState state, CometKind kind, Chemistry.GasType[] gases, double[] moles, double oreUnits, int cycles, double cometKg,
-            int engines, double fuel, double fuelKgPerMole, long siteId, long[] route, double[] hops, double markClock, double markFlown)
+            int engines, double fuel, double fuelKgPerMole, long siteId, long[] route, double[] hops, double markClock, double markFlown, double entrySpent = 0.0)
         {
+            EntrySpent = entrySpent;
             Id = id;
             State = state;
             Kind = kind;
@@ -176,27 +183,34 @@ namespace TerraformingReloaded.Comets
 
         /// <summary>A flight read from a save put back on the clock: from now it flies on from what it had flown then.</summary>
         public MapComet BackOnClock(double clock) =>
-            new MapComet(Id, State, Kind, Gases, Moles, OreUnits, Cycles, CometKg, Engines, Fuel, FuelKgPerMole, SiteId, Route, Hops, clock, MarkFlown);
+            new MapComet(Id, State, Kind, Gases, Moles, OreUnits, Cycles, CometKg, Engines, Fuel, FuelKgPerMole, SiteId, Route, Hops, clock, MarkFlown, EntrySpent);
 
         /// <summary>
         /// The same flight taken off the clock at <paramref name="clock"/>, where it stands then, as a save takes one
         /// off: it stays there until it is put back on (BackOnClock), and flies on from the same second.
         /// </summary>
         public MapComet OffClock(double clock) =>
-            new MapComet(Id, State, Kind, Gases, Moles, OreUnits, Cycles, CometKg, Engines, Fuel, FuelKgPerMole, SiteId, Route, Hops, double.NaN, FlownAt(clock));
+            new MapComet(Id, State, Kind, Gases, Moles, OreUnits, Cycles, CometKg, Engines, Fuel, FuelKgPerMole, SiteId, Route, Hops, double.NaN, FlownAt(clock), EntrySpent);
 
         /// <summary>The same flight, as if it had set off <paramref name="seconds"/> before <paramref name="clock"/>.</summary>
         public MapComet FlownFor(double seconds, double clock) =>
-            new MapComet(Id, State, Kind, Gases, Moles, OreUnits, Cycles, CometKg, Engines, Fuel, FuelKgPerMole, SiteId, Route, Hops, clock, seconds);
+            new MapComet(Id, State, Kind, Gases, Moles, OreUnits, Cycles, CometKg, Engines, Fuel, FuelKgPerMole, SiteId, Route, Hops, clock, seconds, EntrySpent);
 
         /// <summary>The same comet with its site and route given as other node ids, after a load renumbered them.</summary>
         public MapComet WithNodes(long siteId, long[] route) =>
-            new MapComet(Id, State, Kind, Gases, Moles, OreUnits, Cycles, CometKg, Engines, Fuel, FuelKgPerMole, siteId, route, Hops, MarkClock, MarkFlown);
+            new MapComet(Id, State, Kind, Gases, Moles, OreUnits, Cycles, CometKg, Engines, Fuel, FuelKgPerMole, siteId, route, Hops, MarkClock, MarkFlown, EntrySpent);
 
         /// <summary>The flight over: parked at Entry, or stranded where its fuel ran out.</summary>
         public MapComet Settled(bool arrived) =>
             new MapComet(Id, arrived ? MapCometState.Arrived : MapCometState.Stranded, Kind, Gases, Moles, OreUnits, Cycles, CometKg, Engines, Fuel,
-                FuelKgPerMole, SiteId, Route, Hops, MarkClock, MarkFlown);
+                FuelKgPerMole, SiteId, Route, Hops, MarkClock, MarkFlown, EntrySpent);
+
+        /// <summary>Parked at Entry, a burn that did not bring it down has spent this much more of its fuel.</summary>
+        public MapComet SpentAtEntry(double moles) =>
+            new MapComet(Id, State, Kind, Gases, Moles, OreUnits, Cycles, CometKg, Engines, Fuel, FuelKgPerMole, SiteId, Route, Hops, MarkClock, MarkFlown, EntrySpent + Math.Max(0.0, moles));
+
+        /// <summary>Parked at Entry: the fuel it has for a burn, what its flight left less what its burns at Entry spent. Waiting at its site: its fuel.</summary>
+        public double FuelAtEntry => State == MapCometState.Waiting ? Fuel : Math.Max(0.0, At(0.0).FuelLeft - EntrySpent);
 
         /// <summary>A comet still at its site with new contents: grown by Cut, or less what Burn turned into fuel.</summary>
         public MapComet Contents(Chemistry.GasType[] gases, double[] moles, double oreUnits, int cycles, double cometKg, double fuel) =>
@@ -252,6 +266,7 @@ namespace TerraformingReloaded.Comets
             {
                 writer.WriteDouble(hop);
             }
+            writer.WriteDouble(EntrySpent);
         }
 
         /// <summary>Reads one whole comet; throws on a shape no host of this build writes, so the caller drops the lot.</summary>
@@ -287,8 +302,9 @@ namespace TerraformingReloaded.Comets
             {
                 hops[i] = reader.ReadDouble();
             }
+            double entrySpent = reader.ReadDouble();
             MapComet comet = new MapComet(id, (MapCometState)state, (CometKind)kind, types, moles, oreUnits, cycles, cometKg, engines, fuel, fuelKgPerMole,
-                site, route, hops, markClock, markFlown);
+                site, route, hops, markClock, markFlown, entrySpent);
             string wrong = comet.Refusal();
             if (wrong != null)
             {
@@ -336,7 +352,8 @@ namespace TerraformingReloaded.Comets
                 }
             }
             if (!Finite(CometKg) || CometKg < 0.0 || Engines < 0 || Engines > CometMap.MaxEngines || !Finite(Fuel) || Fuel < 0.0 || Fuel > CometMap.MaxFuel
-                || !Finite(FuelKgPerMole) || !(FuelKgPerMole > 0.0) || !Finite(MarkFlown) || MarkFlown < 0.0 || double.IsInfinity(MarkClock))
+                || !Finite(FuelKgPerMole) || !(FuelKgPerMole > 0.0) || !Finite(MarkFlown) || MarkFlown < 0.0 || double.IsInfinity(MarkClock)
+                || !Finite(EntrySpent) || EntrySpent < 0.0 || EntrySpent > CometMap.MaxFuel)
             {
                 return "its mass, engines or fuel out of range";
             }
@@ -380,6 +397,7 @@ namespace TerraformingReloaded.Comets
                 Gases = new List<CometSaveGas>(),
                 Route = new List<long>(Route),
                 Hops = new List<string>(Array.ConvertAll(Hops, Exact)),
+                EntrySpent = EntrySpent > 0.0 ? Exact(EntrySpent) : null,
             };
             for (int i = 0; i < Gases.Length; i++)
             {
@@ -427,7 +445,8 @@ namespace TerraformingReloaded.Comets
             MapComet comet = new MapComet(record.Id, state, kind, types.ToArray(), moles.ToArray(), record.OreUnits == null ? 0.0 : Number(record.OreUnits), record.Cycles,
                 Number(record.CometKg), record.Engines, Number(record.Fuel),
                 Number(record.FuelKgPerMole), record.Site, (record.Route ?? new List<long>()).ToArray(), hops,
-                state == MapCometState.Flying ? double.NaN : 0.0, state == MapCometState.Flying ? Number(record.Flown) : 0.0);
+                state == MapCometState.Flying ? double.NaN : 0.0, state == MapCometState.Flying ? Number(record.Flown) : 0.0,
+                record.EntrySpent == null ? 0.0 : Number(record.EntrySpent));
             refused = comet.Refusal();
             return refused == null ? comet : null;
         }
@@ -439,7 +458,9 @@ namespace TerraformingReloaded.Comets
     {
         /// <summary>
         /// 1: 0.18.0, ice comets only. 2: a comet's kind, its ore and its Cut cycles, and the rockets running a
-        /// comet action. 3: every comet brought down and still falling (CometLandingRecord).
+        /// comet action. 3: every comet brought down and still falling (CometLandingRecord). 4: a parked comet's
+        /// fuel spent at Entry, every burn under way (CometBurnRecord) and every dish's order (CometDishRecord); a
+        /// landing records the burn that brought it down, not a payload bay's aim.
         /// </summary>
         [XmlAttribute]
         public int Version = CometMap.SaveVersion;
@@ -457,6 +478,14 @@ namespace TerraformingReloaded.Comets
         /// <summary>Each comet brought down and still falling at the save: it lands at the same clock time after the load.</summary>
         [XmlElement("Landing")]
         public List<CometLandingRecord> Landings = new List<CometLandingRecord>();
+
+        /// <summary>Each burn under way at the save, off the clock where it stood: it goes on from there after the load.</summary>
+        [XmlElement("Burn")]
+        public List<CometBurnRecord> Burns = new List<CometBurnRecord>();
+
+        /// <summary>Each Satellite dish's order for a comet's engines, by the dish's ReferenceId, which the game restores with it.</summary>
+        [XmlElement("Dish")]
+        public List<CometDishRecord> Dishes = new List<CometDishRecord>();
     }
 
     /// <summary>A rocket and the comet action it was running at the save.</summary>
@@ -511,6 +540,9 @@ namespace TerraformingReloaded.Comets
 
         [XmlArray("Hops"), XmlArrayItem("DeltaV")]
         public List<string> Hops;
+
+        /// <summary>Parked at Entry: the fuel burns that did not bring it down have spent (version 4); absent is none.</summary>
+        public string EntrySpent;
     }
 
     public class CometSaveGas

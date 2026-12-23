@@ -12,6 +12,12 @@
     <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Stationeers</GameDir>
   </PropertyGroup>
 
+  <!-- NoSteam is a plugin of its own, built by NoSteam\NoSteam.csproj into the client copy's BepInEx\plugins. -->
+  <ItemGroup>
+    <Compile Remove="NoSteam\**" />
+    <None Remove="NoSteam\**" />
+  </ItemGroup>
+
   <ItemGroup>
     <Reference Include="$(GameDir)\rocketstation_Data\Managed\*.dll"><Private>false</Private></Reference>
     <Reference Include="$(GameDir)\BepInEx\core\BepInEx.dll"><Private>false</Private></Reference>

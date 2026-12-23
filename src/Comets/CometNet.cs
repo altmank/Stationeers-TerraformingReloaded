@@ -94,21 +94,24 @@ namespace TerraformingReloaded.Comets
     {
         public MapComet[] Comets;
 
-        /// <summary>The payload bays at Entry and their targets, as read; the host writes its own as they stand.</summary>
-        public CometAim.Target[] Targets;
+        /// <summary>The dishes holding a link, as read; the host writes its own as they stand.</summary>
+        public FireLink[] Links;
 
         public void Serialize(RocketBinaryWriter writer) => CometMap.Write(writer, Comets ?? new MapComet[0]);
 
         /// <summary>The comets brought down and still falling, as read.</summary>
         public CometLanding[] Landings;
 
-        public void Deserialize(RocketBinaryReader reader) => Comets = CometMap.Read(reader, out Targets, out Landings);
+        /// <summary>The burns under way, as read.</summary>
+        public CometBurn[] Burns;
+
+        public void Deserialize(RocketBinaryReader reader) => Comets = CometMap.Read(reader, out Links, out Landings, out Burns);
 
         public void Process(long clientId)
         {
             if (Comets != null && NetworkManager.IsClient)
             {
-                CometMap.FromHost(Comets, Targets, Landings);
+                CometMap.FromHost(Comets, Links, Landings, Burns);
             }
         }
     }

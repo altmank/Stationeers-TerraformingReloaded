@@ -4,6 +4,141 @@
 
 - Host tools start PowerShell 7 (the live-check and leak-test scripts need `pwsh`).
 
+## 0.25.0 (prototype)
+
+Nothing in a save, a config or a chip needs changing.
+
+- **The Small Satellite Dish commands a comet.** A dish needs 180 W on a comet to hold its link (`CometLinkWatts`,
+  6,000 W in 0.23 and 0.24). At its full 200 W the Small dish holds the link while it points within 5
+  degrees of the comet, as close as a Ground Telescope has to point to see it, and it turns fast enough to follow a
+  comet across a low pass, which the Medium dish does not. A bigger dish holds the link from further off, about 74
+  degrees for a Medium dish at its full 7,500 W and from almost anywhere in the sky for a Large one, but it draws
+  its whole setting from its cable network for as long as it runs the comet's engines: a 150 second burn takes
+  30 kJ through a Small dish and 1.1 MJ through a Medium one at full power.
+- **The Ground Telescope points you at a comet.** While a comet waiting in orbit is above the horizon, the
+  telescope reads the comet's compass bearing as `Orientation` and its angle down from straight up as `SolarAngle`,
+  each to the nearest 5 degrees. On a telescope built facing north, set its Horizontal and Vertical to those two and
+  it finds the comet; keep copying them and it follows the comet across the sky. With several comets up it reads the
+  one nearest where it is pointing. Both read NaN during a storm (when its orbit readings go blank too) and when no
+  comet is up.
+- **The dish reads out where the comet comes down,** as `TargetX` and `TargetZ`, the point the Map motherboard
+  shows for its link: the point under the comet while the dish holds the link and nothing burns; during a burn,
+  where the comet starts down if the burn goes on as ordered; once the comet is committed, where it lands if the
+  burn ends now. Both read NaN when the dish holds no link. A chip can cut the burn when the landing reaches its
+  target, without working the landing out itself.
+- **Pointing a dish where the telescope looks:** a Satellite Dish built facing north points its beam south at
+  Horizontal 0, the opposite way to a telescope built the same way, so set the dish's Horizontal to the comet's
+  bearing plus 180. The Small dish's Vertical is the angle down from straight up, as the telescope's is; the Medium
+  dish's matches it only at 0, 45 and 90 degrees.
+- **Turning comets off for a world no longer sometimes loses a rocket's comet action.** A rocket running Cut, Burn,
+  Fuel or Launch always goes idle with its action kept, and takes it up again when comets are turned back on.
+  Before, a rocket that the game checked in the same moment as the switch could drop its action for good.
+
+## 0.24.0 (prototype)
+
+**Where a comet lands has changed, and so has what a dish's Orientation means. Chips written for 0.23 must be
+changed.** Orientation is now a compass bearing, degrees from north (0 north, 90 east, 180 south, 270 west, the same
+directions the comet warning names), where 0.23 read it as an angle from straight back along the comet's path. A
+chip that writes Orientation 0 now pushes north. Nothing else in a save or a config needs changing: the setting
+`DiscRadiusMetres` is gone and a world that recorded it ignores it, a burn saved part way through carries on with its
+angle read as a bearing, and a comet saved while falling lands where it was going to.
+
+- **A burn that only just brings a comet down drops it onto the ground under it.** Push the opposite way to the one
+  the comet's point on the Map motherboard is sliding. Once the burn has slowed the comet enough (108.5 m/s, the
+  dish reads Progress 1) the comet is committed: it will come down when the burn ends, whatever the burn does next.
+  It starts down at the point under it at that moment, laid on the map from the dish that commands it: the dish
+  itself when the comet is straight overhead, the edge of the map when it is on the horizon. Before, a short burn
+  landed half an orbit ahead, mostly past the edge of the ground you can walk on.
+- **Whatever the engines give after that throws it across the ground,** along the dish's bearing, 50 metres for
+  every metre a second, on the map or into the empty band past its edge, out to 8,192 m from the middle of the map,
+  where the game's own world ends. A comet thrown further comes down on that edge. Point the bearing at a target and
+  cut the burn at the right moment to land it there; lower the throttle for the last of the throw to place it more
+  precisely. A burn cut short, or a link lost, lands it short, on the same line.
+- **A burn that does not slow the comet enough** leaves it in orbit with that fuel gone, as before. Pushing to one
+  side before it is committed only makes it faster.
+- **The Map motherboard** shows where the comet will start down if the burn goes on as ordered, and once it is
+  committed, where it lands if the burn ends now.
+- **The landing area follows the map.** Each world's map size is read from the game, not set. The new setting
+  `LandingExtentMetres` (8,192 m by default, no more than that) sets how far from the middle of the map a comet may
+  land.
+- **The console comet lands nearer, where you can see it.** `terraform comet <mol> <gas>` now lands just far enough
+  away that its pressure wave breaks nothing, no rock falls near anyone and nobody stands in the fireball: 610 m for
+  a comet of 100,000 mol, where it was 2,000 m, and 2,833 m for 10,000,000 mol, where its wave used to break
+  windows. Someone standing outdoors there is thrown back but not hurt. `range=` is held
+  to where the fireball shows above the horizon from where you stand; a comet too big to be both safe and seen
+  lands at its safe distance and the reply says only its cloud will show. A preview now lands at `range=` exactly.
+- **The host's debug command** is now `terraform comet down <id> [<throw m/s> [<bearing>]]`: it commits a comet
+  that is up in the sky as a dish at the middle of the map would, and throws it that fast on that bearing. It is
+  refused while the comet is below the horizon.
+
+## 0.23.1
+
+- **The sky stays as it is while a comet comes down.** From the moment a comet appeared until its cloud
+  cleared, the sky was tinted as if it were tens of kilometres deep, and the planets, moons and star in it
+  faded away; on Vulcan the black hole stopped showing. A preview (`terraform comet ... preview`) did the same.
+  The sky and everything in it now look as they do without a comet for the whole show, and the comet, its
+  fireball and its cloud are drawn as before.
+- **Flying high during a comet's show no longer leaves the sky wrong afterwards.** If the show ended while you
+  were high above the ground, the game kept the show's longer view distance once you came back down, and the
+  sky stayed tinted until the world was loaded again.
+- A show that cannot be drawn on your machine gives the view distance back at once, instead of when the
+  comet's event ends.
+
+## 0.23.0 (prototype)
+
+**Bringing a comet down has changed: aiming with a rocket's payload bay and the Deorbit action are gone.** A comet
+waiting in orbit is now brought down from the ground, by a Satellite Dish and a chip (below). A rocket built to aim
+and bring down comets does nothing for them any more; build a dish instead. Comets already in orbit stay there and
+come down the new way. Nothing else in a save or a config needs changing: the setting `CorrectionMetresPerDeltaV`
+is gone, and a world that recorded it ignores it.
+
+- **A dish holds a radio link with a comet.** Point a Medium or Large Satellite Dish at a comet in orbit, its power
+  setting high enough, and it holds a link: the watts reaching the comet, the dish's setting times how well it is
+  pointed (the game's own rule for reaching a trader), must be at least 6,000 W. At full power a Medium dish has to
+  point within about 7 degrees of the comet and a Large one within about 22; a Small dish cannot reach it. The link
+  drops when the comet sets, when the dish loses power, or when it points away.
+- **A chip runs the comet's engines through the dish.** Write **Throttle** (0 to 100) and **Orientation** (degrees:
+  0 pushes straight back along the comet's path, positive turns the push to the right of its travel) to the dish.
+  The engines burn only while a dish holds the link, and the dish draws its whole power setting while they do. The
+  dish reads out the comet it is linked with (CelestialHash), whether enough watts reach it (Ratio, 1 or more), how
+  far the burn has gone toward bringing the comet down (Progress), and the comet's Fuel, Mass and Thrust. The Ground
+  Telescope reads its orbit as before.
+- **How a burn brings it down.** Pushing back slows the comet. Once a burn has taken enough speed off (108.5 m/s,
+  Progress 1), the comet comes down when the burn ends: a burn that only just does lands far ahead along its path,
+  out at the edge of the landing area, and a longer one lands nearer below where it was. Pushing to one side moves
+  the landing that way. When you start picks which part of the ground it passes over. A burn that ends short of
+  Progress 1 leaves the comet in orbit, with the fuel it burnt gone, to try again on a later pass. Every player is
+  warned as it starts to fall, 50 seconds before it lands, as before, and nothing keeps it off a base.
+- **The Map motherboard shows where it would come down,** moving as the burn goes on, and before a burn the point
+  under the comet. It is a guide: the comet lands where the burn really ends.
+- **Heavy comets need more engines.** A comet is above the horizon for at most about three minutes a pass, and the
+  engines Rigged on it set how fast a burn goes: an 18 t comet with two engines needs about a minute of burn to come
+  down at all (calculated, not measured).
+- **Multiplayer:** any player's dish can command the comet; the host runs the burn, and every player sees the same
+  burn and the same landing on their Map motherboard.
+- **A save during a burn** carries on from where it was saved once the comet is back in the sky, with each dish's
+  Throttle and Orientation kept.
+- **New debug command for the host:** `terraform comet down <id> [<backward m/s> [<sideways m/s>]]` brings a comet in
+  orbit down as a dish's burn of that much, ending now, would bring it, spending the fuel that burn takes. With no
+  speed given it comes straight down.
+- **New settings** in `Celestial terraforming`, per world: `CometLinkWatts` (6,000 W, the watts a dish must put on a
+  comet), `OrbitSpeed` (400 m/s, what a burn takes off to drop a comet straight down) and `DeorbitDeltaV`
+  (108.5 m/s, what a burn must take off before the comet comes down at all).
+
+## 0.22.6 (prototype)
+
+- **A comet's fireball looks like fire.** In 0.22 it was a smooth orange disc ringed with smaller orange discs,
+  and read as a cluster of balls. It is now a churning mass of flame whose edge breaks into tongues and wisps,
+  white-hot at its heart while it grows, cooling through yellow and orange to a dull red and then smoke as it
+  rises into the column. It still reaches exactly as far as its heat burns, no farther and no less far. The
+  glow inside the rising column and under the mushroom cap is drawn as fire too, and the rocks it throws fly as
+  glowing streaks rather than dots. The fire takes more drawing than the old disc while it burns, for the first
+  minute or so after a large impact.
+- **`terraform comet rocket` lists a rocket that has never been given a task as idle.** It said "running
+  Invalid".
+- **`terraform comet rocket <n> <site>` now takes a rocket all the way to a site more than one stop away.** It
+  stopped at the first stop on the way, still heading for the site.
+
 ## 0.22.5 (prototype)
 
 - **Comets are now experimental and off by default.** Every world, new or saved, has no comets until you

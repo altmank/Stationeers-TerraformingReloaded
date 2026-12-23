@@ -23,6 +23,7 @@ namespace TerraformingReloaded.Comets
     ///   terraform comet rocket [&lt;n&gt; [&lt;site&gt;|entry] [fill]]: a trip ending, by the game's own travel
     ///     step, and the game's own refuel with the premix the Fuel action takes;
     ///   terraform comet arrive &lt;id&gt; [strand]: a comet's flight flown to the end the rule gives it.
+    ///   terraform comet down &lt;id&gt; [&lt;throw m/s&gt; [&lt;bearing&gt;]]: a parked comet committed now and thrown, as a dish's burn from the world's origin would.
     /// </summary>
     internal static class CometStaging
     {
@@ -31,7 +32,9 @@ namespace TerraformingReloaded.Comets
             + "terraform comet rocket lists the rockets; terraform comet rocket <n> <site>|entry [fill] ends a rocket's trip there now, for a rocket already in space, "
             + "and fill tops up its fuel tanks with 2:1 methane and oxygen as the game's rocket refuel does. "
             + "terraform comet arrive <id> brings a comet in flight to orbit now, as if it had set off long enough ago; "
-            + "terraform comet arrive <id> strand stops one that runs out of fuel where it would.";
+            + "terraform comet arrive <id> strand stops one that runs out of fuel where it would. "
+            + "terraform comet down <id> [<throw m/s> [<bearing>]] brings a parked comet down as a dish's burn from the world's origin would, committing it now and throwing it that fast on that compass bearing, "
+            + "spending the fuel the burn takes; straight down by default.";
 
         /// <summary>Most hops a staged trip is ended through; a route on a shipped map has a few.</summary>
         private const int MaxHops = 64;
@@ -225,8 +228,11 @@ namespace TerraformingReloaded.Comets
         /// hop, the game's `rocket instantmove` (Progress to 1) and its own travel step (Rocket.PhysicsUpdate),
         /// which at each node moves the rocket on (SetCurrentNode, no transit, Progress 0) and at the last runs
         /// the arrival (TargetReached: the rocket log's arrival, idle, the avionics' auto shut-off) and clears
-        /// the trip (Reset). Every field it sets flags itself to be sent to every player, and the save keeps
-        /// the node. Null on success, else why not.
+        /// the trip (Reset). The travel step that lands the rocket on a node between does not take the route's
+        /// next hop: it looks for one only before it lands, and with no hop it cannot be told Progress 1 (it
+        /// reads the hop's destination first). So a rocket left on a node with no hop gets one plain step of
+        /// the game's travel, which takes the next hop, before it is moved along it. Every field it sets flags
+        /// itself to be sent to every player, and the save keeps the node. Null on success, else why not.
         /// </summary>
         private static string MoveTo(Rocket rocket, int number, SpaceMapNode node, out string moved)
         {
@@ -263,10 +269,28 @@ namespace TerraformingReloaded.Comets
                 return "The game has no route for " + name + " from " + from.DisplayName + " to " + node.DisplayName + ".";
             }
             rocket.ChangeTarget(node);
-            for (int hop = 0; hop < MaxHops && rocket.TargetNode == node; hop++)
+            try
             {
-                rocket.Progress = 1f;
-                rocket.PhysicsUpdate();
+                for (int step = 0; step < 2 * MaxHops && rocket.TargetNode == node; step++)
+                {
+                    if (rocket.CurrentTransit == null)
+                    {
+                        // On a node between, with the route's next hop not taken yet: the game's own step takes it.
+                        rocket.Progress = 0f;
+                        rocket.PhysicsUpdate();
+                        if (rocket.CurrentTransit == null)
+                        {
+                            break;
+                        }
+                        continue;
+                    }
+                    rocket.Progress = 1f;
+                    rocket.PhysicsUpdate();
+                }
+            }
+            catch (Exception e)
+            {
+                Log.Error("[TR comet staging] the game's travel step threw while ending a trip: " + e);
             }
             bool there = rocket.CurrentNode == node && rocket.TargetNode == null && rocket.CurrentTransit == null && rocket.Progress == 0f;
             Log.Info(string.Format(C, "[TR comet staging] rocket {0} trip from {1} to {2} ended by the console: {3} at {4}, target {5}, mode {6}",
@@ -354,7 +378,7 @@ namespace TerraformingReloaded.Comets
                     text.Append("on the ground, not on a launch pad");
                     break;
             }
-            text.Append(", ").Append(rocket.RocketMode == RocketMode.None ? "idle" : "running " + (CometModes.Name(rocket.RocketMode) ?? rocket.RocketMode.ToString()));
+            text.Append(", ").Append(CometModes.IsIdle(rocket.RocketMode) ? "idle" : "running " + (CometModes.Name(rocket.RocketMode) ?? rocket.RocketMode.ToString()));
             RocketNetwork network = rocket.RocketNetwork;
             if (network == null)
             {
@@ -449,5 +473,33 @@ namespace TerraformingReloaded.Comets
                     id, SpaceMap.Current.EntryNode?.DisplayName, whole.Seconds, whole.FuelMoles, comet.Fuel, Math.Max(0.0, comet.Fuel - whole.FuelMoles))
                 : string.Format(C, "Comet {0} has run out of fuel {1:0.#} % of the way, as if it had set off {2:N1} s ago, and stays there for good.", id, whole.Share * 100.0, whole.Seconds);
         }
+
+        // ---- down -------------------------------------------------------------------------------------------
+
+        /// <summary>
+        /// A parked comet brought down as a burn commanded from a Satellite dish at the world's origin would bring it,
+        /// the burn ending now (CometFireControl.Down): committed where it is in the sky now, then thrown this many m/s
+        /// on a compass bearing, by default nothing, so it drops onto the point under it; the fuel the rocket rule says
+        /// that burn takes is spent.
+        /// </summary>
+        public static string Down(string[] args)
+        {
+            const string usage = "terraform comet down <id> [<throw m/s> [<bearing>]]: the comet's number from terraform comet list; the throw is how fast it is pushed across the ground once it is coming down (as many metres further for each m/s as the fall's EntryWindowSeconds, 50 unless the world changed it), the bearing which way, in degrees clockwise from north.";
+            if (args.Length < 3 || args.Length > 5 || !int.TryParse(args[2], NumberStyles.Integer, C, out int id))
+            {
+                return usage;
+            }
+            double throwSpeed = 0.0;
+            double bearing = 0.0;
+            if ((args.Length > 3 && !Number(args[3], out throwSpeed)) || (args.Length > 4 && !Number(args[4], out bearing)) || throwSpeed < 0.0)
+            {
+                return usage;
+            }
+            string refused = CometFireControl.Down(id, throwSpeed, bearing, out string done);
+            return refused ?? done;
+        }
+
+        private static bool Number(string text, out double value) =>
+            double.TryParse(text, NumberStyles.Float, C, out value) && !double.IsNaN(value) && !double.IsInfinity(value) && Math.Abs(value) <= 1e6;
     }
 }

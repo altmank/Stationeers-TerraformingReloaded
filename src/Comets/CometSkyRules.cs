@@ -165,49 +165,50 @@ namespace TerraformingReloaded.Comets
         }
 
         /// <summary>
-        /// Real seconds from sky time <paramref name="simulationTime"/> until the comet is next at its highest
-        /// above the horizon, within <paramref name="withinSeconds"/>; NaN if it is not. Its height is followed
-        /// a degree of its orbit at a time, and the top it passes is then found to a millisecond. A top it is
-        /// at or has just passed is now, 0.
+        /// How far off a body the Ground Telescope still holds it, degrees: the game's partial alignment
+        /// (GroundTelescope.PARTIAL_ALIGNMENT, the RaycastSky cone that sets its CelestialHash).
         /// </summary>
-        public virtual double NextHighestSeconds(SkyFrame frame, SkyOrbit orbit, double simulationTime, double withinSeconds)
+        public const double TelescopeLockDegrees = 5.0;
+
+        /// <summary>Seconds between logic ticks, when a chip reads and writes (GameManager.GameTickSpeedMs, 500).</summary>
+        public const double LogicTickSeconds = 0.5;
+
+        /// <summary>The step a telescope's coarse sighting of a comet is rounded to, degrees.</summary>
+        public const double SightingStepDegrees = 5.0;
+
+        /// <summary>
+        /// The Ground Telescope's coarse sighting of a comet in this direction: its compass bearing and its angle
+        /// down from straight up, each to the nearest <see cref="SightingStepDegrees"/>, the bearing 0 to 355 and the
+        /// angle 0 to 90. For a telescope built facing north they are the Horizontal and Vertical that point it
+        /// within 2.5 x sqrt 2 = 3.5 degrees of the comet, inside its lock, so copying them every tick keeps the
+        /// lock as the comet moves. Reachable only above the horizon.
+        /// </summary>
+        public virtual TelescopeAim Sighting(Bearing bearing)
         {
-            double orbitSeconds = CelestialRules.OrbitRealSeconds(orbit.PeriodDays, frame.PeriodDays, frame.TimeScale);
-            if (!(orbitSeconds > 0.0) || !(frame.TimeScale > 0.0) || double.IsInfinity(orbitSeconds))
+            double step = SightingStepDegrees;
+            double horizontal = Math.Round(bearing.Azimuth / step, MidpointRounding.AwayFromZero) * step % 360.0;
+            double vertical = Math.Round((90.0 - bearing.Height) / step, MidpointRounding.AwayFromZero) * step;
+            return new TelescopeAim(horizontal, Math.Max(0.0, Math.Min(90.0, vertical)), bearing.Height > 0.0);
+        }
+
+        /// <summary>
+        /// Which of these directions something looking along <paramref name="boresight"/> takes: the one above the
+        /// horizon nearest its boresight, the first in order where two are as near; -1 when none is above the horizon.
+        /// </summary>
+        public virtual int Nearest(SkyVector boresight, SkyVector[] directions)
+        {
+            int best = -1;
+            double bestAngle = double.PositiveInfinity;
+            for (int i = 0; i < directions.Length; i++)
             {
-                return double.NaN;
-            }
-            double step = orbitSeconds / 360.0;
-            int steps = (int)Math.Min(100000.0, Math.Ceiling(withinSeconds / step));
-            double HeightAt(double seconds) => BearingOf(CometDirection(frame, orbit, simulationTime + seconds * frame.TimeScale)).Height;
-            double before = HeightAt(-step);
-            double here = HeightAt(0.0);
-            for (int k = 0; k <= steps; k++)
-            {
-                double next = HeightAt((k + 1) * step);
-                if (here > before && here >= next && here > 0.0)
+                double angle = SkyVector.AngleDegrees(boresight, directions[i]);
+                if (BearingOf(directions[i]).Height > 0.0 && angle < bestAngle)
                 {
-                    double low = (k - 1) * step;
-                    double high = (k + 1) * step;
-                    while (high - low > 1e-3)
-                    {
-                        double a = low + (high - low) / 3.0;
-                        double b = high - (high - low) / 3.0;
-                        if (HeightAt(a) < HeightAt(b))
-                        {
-                            low = a;
-                        }
-                        else
-                        {
-                            high = b;
-                        }
-                    }
-                    return Math.Max(0.0, 0.5 * (low + high));
+                    best = i;
+                    bestAngle = angle;
                 }
-                before = here;
-                here = next;
             }
-            return double.NaN;
+            return best;
         }
 
         /// <summary>What the Ground Telescope reads as the True Anomaly of a body at this anomaly: the anomaly less whole turns, its sign kept (CelestialBody.GetWrappedTrueAnomaly).</summary>
@@ -236,8 +237,7 @@ namespace TerraformingReloaded.Comets
         /// <summary>
         /// The rules worked through on cases with known answers, worked out by hand from the game's code: the
         /// rotations Unity's way, the scene rotation, the day's angle, an orbit's place and pole, a bearing, a
-        /// telescope's angles, and the time to a comet's highest on an orbit whose answer is exact. Returns the
-        /// first case that does not hold, or null.
+        /// telescope's angles. Returns the first case that does not hold, or null.
         /// </summary>
         public static string Check(CometSkyRules rules)
         {
@@ -383,26 +383,60 @@ namespace TerraformingReloaded.Comets
                 return "the telescope's Horizontal is not the bearing, its Vertical not the angle down from straight up, or it is said to look below the horizon";
             }
 
-            // ---- the next highest. A sky that does not turn, with its axis along the frame's y at the pole, is
-            // no rotation at all, so a polar orbit of node 0 is seen at -(cos u, sin u, 0): highest, straight up,
-            // at u = 270. Once round in 372 s, so from anomaly a the top is (270 - a) / 360 x 372 s away, the next
-            // round's once it has passed.
-            SkyFrame pole = new SkyFrame(SkyVector.Up, 90.0, 0.0, 0.0, 1e12, false, 1.0, 1.0);
-            foreach (var (start, seconds) in new[] { (0.0, 279.0), (200.0, 70.0 / 360.0 * 372.0), (300.0, 330.0 / 360.0 * 372.0), (100.0, 170.0 / 360.0 * 372.0), (270.0, 0.0) })
+            // ---- the telescope's coarse sighting: the bearing and the angle down from straight up, each to the
+            // nearest 5 degrees, north as 0 and not 360, the angle held to 0 to 90, and nothing below the horizon.
+            (double Azimuth, double Height, double Horizontal, double Vertical, bool Up)[] sightings =
             {
-                SkyOrbit circling = new SkyOrbit(372.0 / 360.0, 90.0, 0.0, 0.0, 1.0, start);
-                double found = rules.NextHighestSeconds(pole, circling, 0.0, 1000.0);
-                Bearing top = rules.BearingOf(rules.CometDirection(pole, circling, found));
-                if (!(Math.Abs(found - seconds) < 0.01) || top.Height < 89.9)
+                (2.4, 50.0, 0.0, 40.0, true), (357.6, 50.0, 0.0, 40.0, true), (93.0, 31.0, 95.0, 60.0, true), (181.0, 88.0, 180.0, 0.0, true),
+                (270.0, 1.0, 270.0, 90.0, true), (47.6, -3.0, 50.0, 90.0, false),
+            };
+            foreach (var (azimuth, height, horizontal, vertical, up) in sightings)
+            {
+                TelescopeAim s = rules.Sighting(new Bearing(azimuth, height));
+                if (Math.Abs(s.Horizontal - horizontal) > 1e-9 || Math.Abs(s.Vertical - vertical) > 1e-9 || s.Reachable != up)
                 {
-                    return string.Format(c, "a comet {0} degrees round its orbit is next at its highest in {1:0.###} s at height {2:0.###}, expected {3:0.###} s straight up",
-                        start, found, top.Height, seconds);
+                    return string.Format(c, "a comet at bearing {0} height {1} is sighted at Horizontal {2:0.###} Vertical {3:0.###} ({4}), expected {5} and {6} ({7})",
+                        azimuth, height, s.Horizontal, s.Vertical, s.Reachable ? "up" : "not up", horizontal, vertical, up ? "up" : "not up");
                 }
             }
-            if (!double.IsNaN(rules.NextHighestSeconds(pole, new SkyOrbit(372.0 / 360.0, 90.0, 0.0, 0.0, 1.0, 0.0), 0.0, 100.0)))
+            // Wherever it is above the horizon, a telescope facing north set to its sighting looks within 2.5 x sqrt 2
+            // degrees of it, inside its lock.
+            double worst = 0.0;
+            for (double azimuth = 0.0; azimuth < 360.0; azimuth += 0.7)
             {
-                return "a highest point further away than the search is reported";
+                for (double height = 0.3; height <= 90.0; height += 0.9)
+                {
+                    TelescopeAim s = rules.Sighting(new Bearing(azimuth, height));
+                    double h = (90.0 - s.Vertical) * Math.PI / 180.0;
+                    double a = s.Horizontal * Math.PI / 180.0;
+                    SkyVector looks = new SkyVector(Math.Sin(a) * Math.Cos(h), Math.Sin(h), Math.Cos(a) * Math.Cos(h));
+                    double ha = height * Math.PI / 180.0;
+                    double aa = azimuth * Math.PI / 180.0;
+                    SkyVector comet = new SkyVector(Math.Sin(aa) * Math.Cos(ha), Math.Sin(ha), Math.Cos(aa) * Math.Cos(ha));
+                    worst = Math.Max(worst, SkyVector.AngleDegrees(looks, comet));
+                }
             }
+            if (worst > SightingStepDegrees / 2.0 * Math.Sqrt(2.0) + 1e-9 || worst >= TelescopeLockDegrees)
+            {
+                return string.Format(c, "a telescope set to a comet's sighting looks up to {0:0.###} degrees off it, outside {1:0.###} or its {2} degree lock",
+                    worst, SightingStepDegrees / 2.0 * Math.Sqrt(2.0), TelescopeLockDegrees);
+            }
+            // A chip that copies the sighting every logic tick keeps the lock: the comet moves at most one tick's worth of
+            // its orbit (0.5 s, GameManager.GameTickSpeedMs) past the sighting the telescope was last set to.
+            double tickTravel = 360.0 / CelestialTuning.Defaults.OrbitSeconds * LogicTickSeconds;
+            if (!(worst + tickTravel < TelescopeLockDegrees))
+            {
+                return string.Format(c, "a telescope copying the sighting every tick can be {0:0.###} degrees off the comet, outside its {1} degree lock", worst + tickTravel, TelescopeLockDegrees);
+            }
+
+            // ---- which comet: the one above the horizon nearest the boresight, the first of two as near.
+            SkyVector[] comets = { new SkyVector(1.0, 0.2, 0.0), new SkyVector(0.0, 1.0, 0.1), new SkyVector(0.0, -1.0, 0.0), new SkyVector(0.0, 1.0, -0.1) };
+            if (rules.Nearest(SkyVector.Up, comets) != 1 || rules.Nearest(-SkyVector.Up, comets) != 0 || rules.Nearest(SkyVector.Right, comets) != 0
+                || rules.Nearest(SkyVector.Up, new[] { new SkyVector(0.0, -1.0, 0.0) }) != -1 || rules.Nearest(SkyVector.Up, new SkyVector[0]) != -1)
+            {
+                return "the comet a telescope sights is not the one above the horizon nearest its boresight, the first of two as near";
+            }
+
             return null;
         }
 

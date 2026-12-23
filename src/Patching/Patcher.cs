@@ -432,13 +432,13 @@ namespace TerraformingReloaded.Patching
             // A comet leaving the sky makes the game's list of bodies shorter, which only the game tick's own
             // main-thread moment may do: the logic tick, off that thread, counts the list and then indexes it.
             Extra(report, "comet sky safe point", () => Comets.CometSkyBodies.ApplySafePoint(harmony));
-            // Where a rocket at Entry would bring it down, read out through its payload bay.
-            Extra(report, "comet aim readouts", () => Comets.CometAim.ApplyReadouts(harmony));
-            // Its target and its landing as two icons on the Map motherboard.
+            // Ground fire control (0.23.0): a Satellite dish holds the link with a parked comet by the dish's own
+            // rule, logic orders its engines through the dish, and a burn that brings it down lands it (stage 6's
+            // landing). Refused unless the comets' save, the sky body and its safe point are in, and the rules and
+            // the game's dish multiplier pass their check.
+            Extra(report, "comet fire control", () => Comets.CometFireControl.Apply(harmony));
+            // Where a burn brings it down, or the point under it, as an icon on the Map motherboard.
             Extra(report, "comet map motherboard icons", () => Comets.CometSkyIcons.Apply(harmony));
-            // Deorbit (stage 6): a rocket at Entry brings the comet its bay aims down. Nothing of its own is
-            // patched; refused unless the rocket actions, the comets' save, the sky body and its safe point are in.
-            Extra(report, "comet deorbit", () => Comets.CometLand.Apply());
             // A console comet called by a joined player through the game's serverrun is aimed from that player;
             // without this part a dedicated server aims it from the first player online.
             Extra(report, "comet invoking player", () => Comets.CometInvoker.Apply(harmony));

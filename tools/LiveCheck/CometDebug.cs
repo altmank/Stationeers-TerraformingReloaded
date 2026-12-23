@@ -41,6 +41,8 @@ namespace TerraformingReloaded.LiveCheck
     ///              as if sent the rule's seconds ago, and in the sky with the rule's orbit; comet N, sent the
     ///              same way, arrives by itself and must stand the same; comet D, short of fuel, is refused
     ///              with where it strands, and with strand stops where the rule says;
+    ///   down       comet W, parked, brought down with terraform comet down: falling at once, straight down by
+    ///              the orbit's whole speed, on the fuel the rocket rule says that costs, and it lands;
     ///   save       the rocket is moved to the mineral site and the world saved.
     /// Phase "load": the rocket at the same node, idle; V and N parked with the same fuel and back in the sky,
     /// D stranded at the same share; then one Cut cycle at the mineral site by the moved rocket, by the rule.
@@ -57,7 +59,7 @@ namespace TerraformingReloaded.LiveCheck
         private readonly Func<string[], string> _command;
         private readonly bool _load;
 
-        private enum Stage { Setup, Moved, GameTrip, Filled, Arrived, Natural, Stranded, Offing, Off, Saving, Loaded, Cut, Done }
+        private enum Stage { Setup, Moved, GameTrip, Filled, Arrived, Natural, Stranded, Downing, DownLanding, Offing, Off, Saving, Loaded, Cut, Done }
 
         private Stage _stage = Stage.Setup;
         private double _stageClock;
@@ -198,6 +200,12 @@ namespace TerraformingReloaded.LiveCheck
                     break;
                 case Stage.Stranded when _frames > 3:
                     Stranded();
+                    break;
+                case Stage.Downing when _frames > 3:
+                    Downing();
+                    break;
+                case Stage.DownLanding:
+                    DownLanding();
                     break;
                 case Stage.Offing when _frames > 3:
                     Offing();
@@ -364,10 +372,14 @@ namespace TerraformingReloaded.LiveCheck
         private static string TripEnd(Rocket r) => string.Format(C,
             "its node's rockets hold it {0} | other nodes {1} | target {2} | transit {3} | progress {4:R} | velocity {5:R} | acceleration {6:R} | engine acceleration {7:R} | mode {8} | state {9} | travelling {10} | action {11}",
             r.CurrentNode?.RocketsHere.Count(x => x == r) ?? 0, SpaceMap.Current.Nodes.Count(n => n != null && n != r.CurrentNode && n.RocketsHere.Contains(r)),
-            r.TargetNode?.DisplayName ?? "none", r.CurrentTransit == null ? "none" : "SET", r.Progress, r.Velocity, r.Acceleration, r.EngineAcceleration, (byte)r.RocketMode,
+            r.TargetNode?.DisplayName ?? "none", r.CurrentTransit == null ? "none" : "SET", r.Progress, r.Velocity, r.Acceleration, r.EngineAcceleration, RocketModeName(r.RocketMode),
             r.RocketState, r.IsTravelling, r.CurrentAction?.GetType().Name ?? "none");
 
-        private const string Ended = "its node's rockets hold it 1 | other nodes 0 | target none | transit none | progress 0 | velocity 0 | acceleration 0 | engine acceleration 0 | mode 0 | state InSpace | travelling False | action none";
+        /// <summary>A mode by the game's name, or the mod's, or its number: RocketMode numbers Invalid 0 and None 1, so a bare number misleads.</summary>
+        private static string RocketModeName(RocketMode mode) => CometModes.Name(mode) ?? (Enum.IsDefined(typeof(RocketMode), mode) ? mode.ToString() : ((byte)mode).ToString(C));
+
+        /// <summary>The game's own trip end: its arrival (Rocket.TargetReached) leaves the rocket idle, RocketMode.None, and Reset clears the rest.</summary>
+        private const string Ended = "its node's rockets hold it 1 | other nodes 0 | target none | transit none | progress 0 | velocity 0 | acceleration 0 | engine acceleration 0 | mode None | state InSpace | travelling False | action none";
 
         /// <summary>The rocket log's arrivals of the rocket at this node (ReachedDestinationEvent, which the game's arrival writes).</summary>
         private int Arrivals(SpaceMapNode node) =>
@@ -578,6 +590,94 @@ namespace TerraformingReloaded.LiveCheck
             {
                 return;
             }
+            _w = MakeAndSend("100", "4", "20000", out _);
+            Cmd("arrive", _w.ToString(C));
+            Next(Stage.Downing);
+        }
+
+        // ---- down ---------------------------------------------------------------------------------------
+
+        private int _w;
+        private double _wFuel;
+
+        /// <summary>
+        /// Comet W, parked and in the sky: refused while below the horizon, where no dish could reach it; once up,
+        /// committed from the world's origin and thrown 400 m/s east, far past the landing area: falling at once,
+        /// committed at the point under it, on the rocket rule's fuel for committing it and the throw, landing where
+        /// the throw's line from there crosses the landing area's edge.
+        /// </summary>
+        private void Downing()
+        {
+            CometView w = CometMap.Views().FirstOrDefault(v => v.Id == _w);
+            if (w.State != MapCometState.Arrived || CometSkyBodies.For(_w) == null)
+            {
+                Overdue("comet " + _w + " parked and in the sky");
+                return;
+            }
+            double height = FireRig.HeightIn(_w, 0.0);
+            if (!_belowJudged && height < -2.0)
+            {
+                _belowJudged = true;
+                string refused = Cmd("down", _w.ToString(C));
+                if (!Judge("down below the horizon", refused.Contains("below the horizon") && !CometLand.Falling().Any(x => x.CometId == _w)
+                        && CometMap.Views().Any(v => v.Id == _w && v.State == MapCometState.Arrived && v.FuelLeft == w.FuelLeft),
+                    string.Format(C, "comet {0} {1:0.###} deg below the horizon answered '{2}'", _w, -height, refused)))
+                {
+                    return;
+                }
+            }
+            if (!(height > 2.0))
+            {
+                Overdue("comet " + _w + " up in the sky");
+                return;
+            }
+            _wFuel = w.FuelLeft;
+            const double thrown = 400.0;
+            string answer = Cmd("down", _w.ToString(C), thrown.ToString("R", C), "90");
+            LandingView l = CometLand.Falling().FirstOrDefault(x => x.CometId == _w);
+            CelestialTuning tuning = TerraformingReloaded.Effective.Celestial;
+            double rule = l.CometId == _w ? CelestialRules.Shipped.DeltaVAfter(w.CometKg, w.Engines, _wFuel, l.Spent / (w.Engines * CelestialRules.EngineMolesPerSecond), Premix()) : double.NaN;
+            GroundPoint commit = l.CometId == _w ? FireRig.RuleCommitPoint(l, out double up) : new GroundPoint(double.NaN, double.NaN);
+            double extent = CometFireControl.Extent(tuning);
+            // Thrown east from the commitment point: it crosses the landing area's east edge, there.
+            bool clamped = Math.Abs(l.ImpactX - extent) <= 0.05 && Math.Abs(l.ImpactZ - l.CommitZ) <= 0.05 && l.CommitX + thrown * l.FallSeconds > extent;
+            if (!Judge("down", l.CometId == _w && answer.StartsWith("Comet " + _w + " comes down", StringComparison.Ordinal) && l.Backward == tuning.DeorbitDeltaV && l.Right == 0.0 && l.DishId == 0L
+                    && Math.Abs(l.ThrowEast - thrown) <= 1e-9 * thrown && Math.Abs(l.ThrowNorth) <= 1e-9 * thrown && FireRig.Apart(commit.X, commit.Z, l.CommitX, l.CommitZ) <= 1e-6
+                    && FireRig.OnTheMap(l.CommitX, l.CommitZ) && clamped && Math.Abs(rule - (tuning.DeorbitDeltaV + thrown)) <= Relative * (tuning.DeorbitDeltaV + thrown)
+                    && Math.Abs(l.FuelLeft - (_wFuel - l.Spent)) <= Relative * _wFuel && !CometMap.Views().Any(v => v.Id == _w),
+                string.Format(C, "comet {0} answered '{1}' | falling {2}, committed {3:R} m/s back, right {4:R}, at ({5:R}, {6:R}), the rule's ({7:R}, {8:R}), thrown {9:R} m/s east, {10:R} north | {11:R} mol spent of {12:R}, the rocket rule's delta-v for it {13:R} | lands ({14:R}, {15:R}) at clock {16:R}, the landing area's edge {17:R} m out",
+                    _w, answer, l.CometId == _w, l.Backward, l.Right, l.CommitX, l.CommitZ, commit.X, commit.Z, l.ThrowEast, l.ThrowNorth, l.Spent, _wFuel, rule, l.ImpactX, l.ImpactZ,
+                    l.ImpactClock, extent)))
+            {
+                return;
+            }
+            Next(Stage.DownLanding);
+        }
+
+        private bool _belowJudged;
+
+        private void DownLanding()
+        {
+            if (!CometLand.Deliveries().Any(d => d.CometId == _w))
+            {
+                Overdue("comet " + _w + " landing");
+                return;
+            }
+            if (CometLand.Busy())
+            {
+                Cmd("stop");
+                if (_frames > 600)
+                {
+                    Overdue("comet " + _w + "'s show ending");
+                }
+                return;
+            }
+            Info(string.Format(C, "down landed | comet {0} | its show stopped", _w));
+            AfterDown();
+        }
+
+        private void AfterDown()
+        {
             if (!Move(_mineral, SiteNumber(_mineral).ToString(C), "move to the mineral site"))
             {
                 return;
@@ -619,7 +719,7 @@ namespace TerraformingReloaded.LiveCheck
         private bool JudgeOff(string what)
         {
             bool offered = new[] { CometModes.Cut, CometModes.Fuel, CometModes.Burn, CometModes.Launch }.Any(m => _mineral.HasAction(m) || _mineral.IsActionAvailable(m))
-                || Entry.HasAction(CometModes.Deorbit) || Entry.IsActionAvailable(CometModes.Deorbit);
+                || CometFireControl.Views.Length > 0 || CometFireControl.Burns().Length > 0;
             string list = Cmd("list"), discover = Cmd("discover"), console = Cmd("1000", "CarbonDioxide", "preview"), rocket = Cmd("rocket");
             const string Refused = "Comets are experimental and off for this world. Turn them on, at your own risk, with: terraform set CometsEnabled true";
             bool verbs = new[] { list, discover, console, rocket }.All(a => a == Refused);

@@ -267,9 +267,10 @@ namespace TerraformingReloaded
                     ? Comets.CometEvent.Read(reader)
                     : null;
                 double[] celestial = kind >= PlanetSettingsSpaceStormBoundsCometAndCelestial ? ReadCelestial(reader) : null;
-                Comets.CometAim.Target[] targets = null;
+                Comets.FireLink[] links = null;
                 Comets.CometLanding[] landings = null;
-                Comets.MapComet[] map = kind >= PlanetSettingsSpaceStormBoundsCometCelestialAndMap ? Comets.CometMap.Read(reader, out targets, out landings) : null;
+                Comets.CometBurn[] burns = null;
+                Comets.MapComet[] map = kind >= PlanetSettingsSpaceStormBoundsCometCelestialAndMap ? Comets.CometMap.Read(reader, out links, out landings, out burns) : null;
                 // A host from before the switch had comets on; one that sends it decides it.
                 bool comets = kind < PlanetSettingsSpaceStormBoundsCometCelestialMapAndSwitch || reader.ReadBoolean();
                 if (!NetworkManager.IsClient || PlanetaryAtmosphereSimulation.GetGlobalGasMix() == null)
@@ -282,7 +283,7 @@ namespace TerraformingReloaded
                 }
                 if (map != null)
                 {
-                    Comets.CometMap.FromHost(map, targets, landings);
+                    Comets.CometMap.FromHost(map, links, landings, burns);
                 }
                 // Every take and clone divides by the tank volume.
                 if (data.GlobalGasMix.Volume.Value <= 0.0 || data.LiquidClouds.Volume.Value <= 0.0

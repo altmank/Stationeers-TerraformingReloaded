@@ -261,9 +261,9 @@ internal static class Program
         failures += CheckCometMap();
         failures += CheckCometSky();
         failures += CheckSafePoint();
-        failures += CheckDeorbit();
         failures += CheckSizeConfig();
         failures += CheckSaveOver();
+        failures += CheckFireControl();
 
         Console.WriteLine(failures == 0 ? "OK" : failures + " problem(s)");
         return failures == 0 ? 0 : 1;
@@ -758,14 +758,18 @@ internal static class Program
     {
         int failures = 0;
         string rules = TerraformingReloaded.Comets.CometRules.Check(TerraformingReloaded.Comets.CometRules.Shipped);
-        failures += Judge(rules == null, "comet rules: " + (rules ?? "the safe distance outside the drawn fireball and ground zero, the wave, the push bands, the loudness and the darker sky hold docs/COMET.md's tables"));
+        failures += Judge(rules == null, "comet rules: " + (rules ?? "the safe distance at the falling rocks' reach and outside the drawn fireball and ground zero, a fireball seen over the drawn horizon, a console comet's range held to both and a preview's as asked, the wave, the push bands, the loudness and the darker sky hold docs/COMET.md's tables"));
         var wrongRules = new (string What, TerraformingReloaded.Comets.CometRules Rules)[]
         {
             ("a wave that falls with the distance rather than its square", new LinearWave()),
             ("a wave that goes on growing past a billion moles", new UncappedWave()),
             ("a safe distance 500 m short", new ShortSafeDistance()),
-            ("a safe distance on the 0.16 log scale alone, inside the drawn fireball of a big comet", new LogScaleSafeDistance()),
+            ("a safe distance with the 0.16 floor of 1,500 m plus 500 m a step of scale, out of sight for small comets", new LogScaleSafeDistance()),
             ("a safe distance at the drawn fireball's edge, with no margin past its boils", new BareFireballSafeDistance()),
+            ("a safe distance inside the falling rocks, past the fireball and ground zero alone", new InsideTheRocks()),
+            ("a range= past where the fireball is seen honoured as asked", new PastSightHonoured()),
+            ("a preview held to the safe distance", new PreviewHeldClear()),
+            ("a fireball seen from the ground, not from a standing player's eye", new EyelessSight()),
             ("a sound as loud wherever the listener is", new FlatLoudness()),
             ("a darker sky as deep as the 0.16 log scale made it", new LogScaleSky()),
             ("a hard push past the game's 20 m/s", new OverspeedPush()),
@@ -799,8 +803,12 @@ internal static class Program
             failures += Judge(caught != null, "comet yield check fails " + wrong.What + (caught != null ? ": " + caught : ""));
         }
         Console.WriteLine("billow:  " + TerraformingReloaded.Comets.CometBillow.Measure(TerraformingReloaded.Comets.CometBillow.Shipped));
+        Console.WriteLine("flame:   " + TerraformingReloaded.Comets.CometFlame.Measure(TerraformingReloaded.Comets.CometFlame.Shipped));
+        Console.WriteLine(string.Format(System.Globalization.CultureInfo.InvariantCulture, "fire:    drawn out to {0:0.###} of the fireball's radius, its farthest layer to {1:0.###}; the heat zone is the radius",
+            TerraformingReloaded.Comets.CometLook.Shipped.FireExtent(TerraformingReloaded.Comets.CometFlame.Measure(TerraformingReloaded.Comets.CometFlame.Shipped).Outer),
+            TerraformingReloaded.Comets.CometLook.ShippedDrawnFireballShare));
         string lookCheck = TerraformingReloaded.Comets.CometLook.Check(TerraformingReloaded.Comets.CometLook.Shipped);
-        failures += Judge(lookCheck == null, "comet look: " + (lookCheck ?? "the flash whites out the view for at most 0.3 s from anywhere, every layer of the cloud fits the part it draws and keeps its proportions at every size, the layers fit under the particle cap, the cloud's puff is a soft mass lit from above whose frames run on into each other, puffs are thin enough to blend where they cross, the cloud stands until the last 30 s of the show, and its stem and cap are fed in full and never past their limits"));
+        failures += Judge(lookCheck == null, "comet look: " + (lookCheck ?? "the flash whites out the view for at most 0.3 s from anywhere, every layer of the cloud fits the part it draws and keeps its proportions at every size, the layers fit under the particle cap, the cloud's puff is a soft mass lit from above whose frames run on into each other, puffs are thin enough to blend where they cross, the fireball's flame is fire hottest at its heart with an edge broken into tongues, drawn out to the heat zone and no farther, and its fire bounded in what it draws, the cloud stands until the last 30 s of the show, and its stem and cap are fed in full and never past their limits"));
         var wrongLooks = new (string What, TerraformingReloaded.Comets.CometLook Look)[]
         {
             ("a flash that fades over a second", new LingeringFlash()),
@@ -817,6 +825,17 @@ internal static class Program
             ("a stem and a cap fed past their limits, as 0.22.2 fed them", new OverFed()),
             ("a cloud fed at half of what its limits hold", new UnderFed()),
             ("a cap opened with half its limit at once", new HalfOpened()),
+            ("the 0.22 fireball: a disc darker toward its rim, cut out with a hard edge", new FlameOf(new BallFace())),
+            ("a flame that is a round glow, with nothing broken from its edge", new FlameOf(new RoundGlow())),
+            ("a flame with no tongues and nothing eaten from its edge", new FlameOf(new NoTongues())),
+            ("a flame one heat throughout", new FlameOf(new FlatFlame())),
+            ("a flame hotter at its rim than its heart, as a lit ball", new FlameOf(new HotRimFlame())),
+            ("a flame cut out with a hard edge", new FlameOf(new HardFlame())),
+            ("a flame whose frames jump where they wrap", new FlameOf(new FlameJumpsAtWrap())),
+            ("fire drawn past the heat zone, as 0.22's boils reached 1.18 of it", new FireBeyondHeat()),
+            ("fire drawn as a ball well inside the heat zone", new FireInsideHeat()),
+            ("fire fed on after it has cooled to smoke", new FireFedCold()),
+            ("fire drawn with three times the flames", new CrowdedFire()),
         };
         foreach (var wrong in wrongLooks)
         {
@@ -1095,13 +1114,45 @@ internal static class Program
 
     private sealed class LogScaleSafeDistance : TerraformingReloaded.Comets.CometRules
     {
-        public override double SafeDistance(double moles, TerraformingReloaded.Comets.CelestialTuning tuning) => SafeBaseMetres + SafeMetresPerScale * Scale(moles);
+        public override double SafeDistance(double moles, TerraformingReloaded.Comets.CelestialTuning tuning) =>
+            Math.Max(1500.0 + 500.0 * Scale(moles), base.SafeDistance(moles, tuning));
     }
 
     private sealed class BareFireballSafeDistance : TerraformingReloaded.Comets.CometRules
     {
-        public override double SafeDistance(double moles, TerraformingReloaded.Comets.CelestialTuning tuning) =>
-            Math.Max(SafeBaseMetres + SafeMetresPerScale * Scale(moles), base.SafeDistance(moles, tuning) / SafeFireballMargin);
+        public override double SafeDistance(double moles, TerraformingReloaded.Comets.CelestialTuning tuning)
+        {
+            double fireball = TerraformingReloaded.Comets.CometYield.Shipped.For(moles, tuning).FireballMetres;
+            double groundZero = TerraformingReloaded.Comets.CelestialRules.Shipped.GroundZeroMetres(moles, tuning.GroundZeroMetresAt1e6);
+            return Math.Max(RocksReachMetres(moles, tuning), Math.Max(fireball, groundZero));
+        }
+    }
+
+    private sealed class InsideTheRocks : TerraformingReloaded.Comets.CometRules
+    {
+        public override double SafeDistance(double moles, TerraformingReloaded.Comets.CelestialTuning tuning)
+        {
+            double fireball = TerraformingReloaded.Comets.CometYield.Shipped.For(moles, tuning).FireballMetres;
+            double groundZero = TerraformingReloaded.Comets.CelestialRules.Shipped.GroundZeroMetres(moles, tuning.GroundZeroMetresAt1e6);
+            return SafeFireballMargin * Math.Max(fireball, groundZero);
+        }
+    }
+
+    private sealed class PastSightHonoured : TerraformingReloaded.Comets.CometRules
+    {
+        public override ConsoleRange RangeFor(double? asked, bool preview, double safe, double seen) =>
+            asked.HasValue && asked.Value > seen && !preview ? new ConsoleRange(Math.Max(asked.Value, safe), true, RangeNote.None) : base.RangeFor(asked, preview, safe, seen);
+    }
+
+    private sealed class PreviewHeldClear : TerraformingReloaded.Comets.CometRules
+    {
+        public override ConsoleRange RangeFor(double? asked, bool preview, double safe, double seen) => base.RangeFor(asked, false, safe, seen);
+    }
+
+    private sealed class EyelessSight : TerraformingReloaded.Comets.CometRules
+    {
+        public override double SeenMetres(double heightMetres, double curvature) =>
+            curvature > 0.0 ? TerraformingReloaded.Comets.CometGround.CurveStartMetres + Math.Sqrt(Math.Max(0.0, heightMetres) / (0.001 * curvature * curvature)) : double.PositiveInfinity;
     }
 
     private sealed class FlatLoudness : TerraformingReloaded.Comets.CometRules
@@ -1338,6 +1389,128 @@ internal static class Program
         public override TerraformingReloaded.Comets.CometBillow Billow => _billow;
     }
 
+    /// <summary>The shipped look drawn with a wrong flame.</summary>
+    private sealed class FlameOf : TerraformingReloaded.Comets.CometLook
+    {
+        private readonly TerraformingReloaded.Comets.CometFlame _flame;
+
+        public FlameOf(TerraformingReloaded.Comets.CometFlame flame) => _flame = flame;
+
+        public override TerraformingReloaded.Comets.CometFlame Flame => _flame;
+    }
+
+    /// <summary>The 0.22 fireball's face: a disc darker toward its rim, as a ball is lit, whose edge falls from full to nothing over 6 % of its radius.</summary>
+    private sealed class BallFace : TerraformingReloaded.Comets.CometFlame
+    {
+        public override void Frame(int frame, int size, float[] alpha, float[] heat)
+        {
+            double phase = frame / (double)Frames * Math.PI * 2.0;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    double px = (x + 0.5) / size * 2.0 - 1.0, py = (y + 0.5) / size * 2.0 - 1.0;
+                    double r = Math.Sqrt(px * px + py * py) + 0.03 * Math.Sin(px * 7.0 + py * 5.0 + phase);
+                    int at = y * size + x;
+                    double mu = Math.Sqrt(Math.Max(0.0, 1.0 - r * r));
+                    alpha[at] = r >= 0.97 ? 0f : (float)Math.Min(1.0, (0.97 - r) / 0.06);
+                    heat[at] = r >= 0.97 ? 0f : (float)Math.Min(1.0, 0.9 * (0.35 + 0.65 * Math.Pow(mu, 0.55)));
+                }
+            }
+        }
+    }
+
+    private sealed class RoundGlow : TerraformingReloaded.Comets.CometFlame
+    {
+        public override void Frame(int frame, int size, float[] alpha, float[] heat)
+        {
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    double px = (x + 0.5) / size * 2.0 - 1.0, py = (y + 0.5) / size * 2.0 - 1.0;
+                    double r2 = px * px + py * py, window = Math.Max(0.0, Math.Min(1.0, (1.0 - Math.Sqrt(r2)) / 0.12));
+                    int at = y * size + x;
+                    alpha[at] = (float)(Math.Exp(-5.0 * r2) * window * window);
+                    heat[at] = (float)(0.9 * Math.Exp(-3.0 * r2) * (1.0 + 0.1 * Math.Sin(px * 13.0 + frame) * Math.Sin(py * 11.0)));
+                }
+            }
+        }
+    }
+
+    private sealed class NoTongues : TerraformingReloaded.Comets.CometFlame
+    {
+        public override double Tongues => 0.0;
+
+        public override double Erosion => 0.0;
+    }
+
+    private sealed class FlatFlame : TerraformingReloaded.Comets.CometFlame
+    {
+        public override double HeatFall => 0.0;
+    }
+
+    private sealed class HotRimFlame : TerraformingReloaded.Comets.CometFlame
+    {
+        public override void Frame(int frame, int size, float[] alpha, float[] heat)
+        {
+            base.Frame(frame, size, alpha, heat);
+            for (int i = 0; i < size * size; i++)
+            {
+                heat[i] = alpha[i] > 0f ? 1f - 0.8f * heat[i] : 0f;
+            }
+        }
+    }
+
+    private sealed class HardFlame : TerraformingReloaded.Comets.CometFlame
+    {
+        public override void Frame(int frame, int size, float[] alpha, float[] heat)
+        {
+            base.Frame(frame, size, alpha, heat);
+            for (int i = 0; i < size * size; i++)
+            {
+                alpha[i] = alpha[i] > 0.3f ? 1f : 0f;
+            }
+        }
+    }
+
+    private sealed class FlameJumpsAtWrap : TerraformingReloaded.Comets.CometFlame
+    {
+        public override void Frame(int frame, int size, float[] alpha, float[] heat) => base.Frame(frame / 2, size, alpha, heat);
+    }
+
+    private sealed class FireBeyondHeat : TerraformingReloaded.Comets.CometLook
+    {
+        public override double FireReach => 0.7;
+    }
+
+    private sealed class FireInsideHeat : TerraformingReloaded.Comets.CometLook
+    {
+        public override double FireReach => 0.25;
+    }
+
+    private sealed class CrowdedFire : TerraformingReloaded.Comets.CometLook
+    {
+        public override System.Collections.Generic.IList<TerraformingReloaded.Comets.CometLayer> Layers(TerraformingReloaded.Comets.CometSizes sizes)
+        {
+            var layers = new System.Collections.Generic.List<TerraformingReloaded.Comets.CometLayer>(base.Layers(sizes));
+            for (int i = 0; i < layers.Count; i++)
+            {
+                var l = layers[i];
+                if (l.Name == "fire")
+                {
+                    layers[i] = new TerraformingReloaded.Comets.CometLayer(l.Name, 3 * l.Count, l.PuffMinMetres, l.PuffMaxMetres, l.GrowsTo, l.ScreenShare, l.ReachMetres, l.PuffBasis, l.ReachBasis);
+                }
+            }
+            return layers;
+        }
+    }
+
+    private sealed class FireFedCold : TerraformingReloaded.Comets.CometLook
+    {
+        public override double FireFeed(double heat) => 1.0;
+    }
+
     private sealed class HardPuff : TerraformingReloaded.Comets.CometBillow
     {
         public override void Frame(int frame, int size, float[] alpha, float[] shade)
@@ -1379,7 +1552,7 @@ internal static class Program
         string table = TerraformingReloaded.Comets.CelestialSettings.CheckTable();
         failures += Judge(table == null, "celestial settings: " + (table ?? "each at its place, every key once, every default in its own range"));
         string rules = TerraformingReloaded.Comets.CelestialRules.Check(TerraformingReloaded.Comets.CelestialRules.Shipped);
-        failures += Judge(rules == null, "celestial rules: " + (rules ?? "flight against the game's ticks, a comet's place along a route over time and where it runs dry, the size multiplier against the planet's size, Cut, the sky rule, the reserve, the orbit, the zones, the losses, and every default's derivation"));
+        failures += Judge(rules == null, "celestial rules: " + (rules ?? "flight against the game's ticks, a comet's place along a route over time and where it runs dry, the size multiplier against the planet's size, Cut, the orbit, the zones, the losses, and every default's derivation, the landing area's included"));
         var wrongRules = new (string What, TerraformingReloaded.Comets.CelestialRules Rules)[]
         {
             ("a flight that keeps the mass it started with", new ConstantMassFlight()),
@@ -1388,12 +1561,6 @@ internal static class Program
             ("a difficulty that multiplies orbit connections too", new DifficultyEverywhere()),
             ("a comet that arrives however little fuel it has", new NeverStranded()),
             ("a Cut that grows past the size multiplier times the site", new UncappedCut()),
-            ("a sky rule by the sine of the height, not the angle", new SineSky()),
-            ("a sky rule with east and north swapped", new MirroredSky()),
-            ("a disc the same on every curvature", new FlatDisc()),
-            ("a reserve that steers by all its fuel, however short the fall", new UncappedReach()),
-            ("a landing that overshoots the target by the rest of the reach", new OvershootLanding()),
-            ("a landing allowed out of the disc", new UnclampedLanding()),
             ("an orbit period upside down", new InvertedOrbit()),
             ("passes judged by the zenith's height alone", new UntiltedPasses()),
             ("ground zero growing with the moles, not their cube root", new LinearGroundZero()),
@@ -1414,11 +1581,6 @@ internal static class Program
             ("fuel that moves the same however big the rocket's stores are", new VolumelessFuel()),
             ("a Burn that gives fuel without taking it from the comet", new FreeBurn()),
             ("fuel needed that leaves out the fuel's own weight", new WeightlessFuelNeeded()),
-            ("a disc that ignores the planet's size", new SizelessDisc()),
-            ("a deorbit burn that spends the whole reserve whatever it steers", new WholeReserveSteer()),
-            ("a deorbit burn's fuel worked as thrust over the full mass, not by the rocket equation", new LinearSteer()),
-            ("an untracked burn steered toward the pad", new UntrackedToPad()),
-            ("a steer charged only for what is left after the disc's edge", new SteerAfterClamp()),
             ("an ice comet whose every gas arrives whole", new WholeArrival()),
             ("a mineral comet that takes all its air from the first gas", new FirstGasMineral()),
             ("a mineral comet that takes the same moles of every gas", new EvenMineral()),
@@ -1503,56 +1665,6 @@ internal static class Program
     {
         public override double CometMoles(double siteMoles, double cycles, double sharePerCycle, double sizeMultiplier) =>
             sizeMultiplier * siteMoles * cycles * sharePerCycle;
-    }
-
-    private sealed class SineSky : TerraformingReloaded.Comets.CelestialRules
-    {
-        public override TerraformingReloaded.Comets.GroundPoint SkyPoint(double padX, double padZ, double dirX, double dirY, double dirZ, double radius)
-        {
-            double length = Math.Sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
-            double flat = Math.Sqrt(dirX * dirX + dirZ * dirZ);
-            double distance = radius * (1.0 - dirY / length) / 2.0;
-            return flat > 1e-12 * length
-                ? new TerraformingReloaded.Comets.GroundPoint(padX + dirX / flat * distance, padZ + dirZ / flat * distance)
-                : new TerraformingReloaded.Comets.GroundPoint(padX, padZ + distance);
-        }
-    }
-
-    private sealed class MirroredSky : TerraformingReloaded.Comets.CelestialRules
-    {
-        public override TerraformingReloaded.Comets.GroundPoint SkyPoint(double padX, double padZ, double dirX, double dirY, double dirZ, double radius) =>
-            base.SkyPoint(padX, padZ, dirZ, dirY, dirX, radius);
-    }
-
-    private sealed class FlatDisc : TerraformingReloaded.Comets.CelestialRules
-    {
-        public override double DiscRadius(double settingMetres, double curvature) => settingMetres;
-    }
-
-    private sealed class UncappedReach : TerraformingReloaded.Comets.CelestialRules
-    {
-        public override double ReachMetres(double cometKg, int engines, double fuelMoles, double metresPerDeltaV, double windowSeconds, double fuelKgPerMole) =>
-            base.ReachMetres(cometKg, engines, fuelMoles, metresPerDeltaV, 1e9, fuelKgPerMole);
-    }
-
-    private sealed class OvershootLanding : TerraformingReloaded.Comets.CelestialRules
-    {
-        public override TerraformingReloaded.Comets.GroundPoint Landing(TerraformingReloaded.Comets.GroundPoint sky, TerraformingReloaded.Comets.GroundPoint target, double reachMetres, double padX, double padZ, double radius)
-        {
-            double dx = target.X - sky.X;
-            double dz = target.Z - sky.Z;
-            double gap = Math.Sqrt(dx * dx + dz * dz);
-            TerraformingReloaded.Comets.GroundPoint far = gap > 0.0
-                ? new TerraformingReloaded.Comets.GroundPoint(sky.X + dx / gap * reachMetres, sky.Z + dz / gap * reachMetres)
-                : sky;
-            return base.Landing(far, far, 0.0, padX, padZ, radius);
-        }
-    }
-
-    private sealed class UnclampedLanding : TerraformingReloaded.Comets.CelestialRules
-    {
-        public override TerraformingReloaded.Comets.GroundPoint Landing(TerraformingReloaded.Comets.GroundPoint sky, TerraformingReloaded.Comets.GroundPoint target, double reachMetres, double padX, double padZ, double radius) =>
-            base.Landing(sky, target, reachMetres, padX, padZ, 1e12);
     }
 
     private sealed class InvertedOrbit : TerraformingReloaded.Comets.CelestialRules
@@ -1724,48 +1836,6 @@ internal static class Program
         }
     }
 
-    private sealed class WholeReserveSteer : TerraformingReloaded.Comets.CelestialRules
-    {
-        public override double SteerFuelMoles(double cometKg, int engines, double fuelMoles, double metres, double metresPerDeltaV, double windowSeconds, double fuelKgPerMole) =>
-            metres > 0.0 ? base.SteerFuelMoles(cometKg, engines, fuelMoles, 1e12, metresPerDeltaV, windowSeconds, fuelKgPerMole) : 0.0;
-    }
-
-    private sealed class LinearSteer : TerraformingReloaded.Comets.CelestialRules
-    {
-        public override double SteerFuelMoles(double cometKg, int engines, double fuelMoles, double metres, double metresPerDeltaV, double windowSeconds, double fuelKgPerMole)
-        {
-            if (engines <= 0 || !(fuelMoles > 0.0) || !(metres > 0.0) || !(metresPerDeltaV > 0.0))
-            {
-                return 0.0;
-            }
-            double start = cometKg + EngineMassKg * engines + fuelMoles * fuelKgPerMole;
-            double exhaust = EngineThrustNewtons / (EngineMolesPerSecond * fuelKgPerMole);
-            double most = Math.Min(fuelMoles * fuelKgPerMole, engines * EngineMolesPerSecond * fuelKgPerMole * windowSeconds);
-            return Math.Min(most, start * metres / metresPerDeltaV / exhaust) / fuelKgPerMole;
-        }
-    }
-
-    private sealed class UntrackedToPad : TerraformingReloaded.Comets.CelestialRules
-    {
-        public override TerraformingReloaded.Comets.Descent Descend(TerraformingReloaded.Comets.GroundPoint sky, TerraformingReloaded.Comets.GroundPoint? target, double padX, double padZ, double radius,
-            double cometKg, int engines, double fuelMoles, double metresPerDeltaV, double windowSeconds, double fuelKgPerMole) =>
-            base.Descend(sky, target ?? new TerraformingReloaded.Comets.GroundPoint(padX, padZ), padX, padZ, radius, cometKg, engines, fuelMoles, metresPerDeltaV, windowSeconds, fuelKgPerMole);
-    }
-
-    private sealed class SteerAfterClamp : TerraformingReloaded.Comets.CelestialRules
-    {
-        public override TerraformingReloaded.Comets.Descent Descend(TerraformingReloaded.Comets.GroundPoint sky, TerraformingReloaded.Comets.GroundPoint? target, double padX, double padZ, double radius,
-            double cometKg, int engines, double fuelMoles, double metresPerDeltaV, double windowSeconds, double fuelKgPerMole)
-        {
-            TerraformingReloaded.Comets.Descent d = base.Descend(sky, target, padX, padZ, radius, cometKg, engines, fuelMoles, metresPerDeltaV, windowSeconds, fuelKgPerMole);
-            double dx = d.Land.X - sky.X;
-            double dz = d.Land.Z - sky.Z;
-            double moved = Math.Sqrt(dx * dx + dz * dz);
-            double spent = SteerFuelMoles(cometKg, engines, fuelMoles, moved, metresPerDeltaV, windowSeconds, fuelKgPerMole);
-            return new TerraformingReloaded.Comets.Descent(d.Land, d.Reach, moved, spent, fuelMoles - spent);
-        }
-    }
-
     private sealed class WholeArrival : TerraformingReloaded.Comets.CelestialRules
     {
         public override double[] ArrivingGas(double[] moles, double share) => (double[])moles.Clone();
@@ -1820,11 +1890,6 @@ internal static class Program
         public override bool EventTooEarly(double now, double startClock) => false;
     }
 
-    private sealed class SizelessDisc : TerraformingReloaded.Comets.CelestialRules
-    {
-        public override double DiscRadiusAt(double settingMetres, double curvature, double standardMultiplier, double planetSize, TerraformingReloaded.Comets.CelestialTuning zones) => DiscRadius(settingMetres, curvature);
-    }
-
     /// <summary>
     /// The comet in the sky (docs/COMET-ROCKETS.md, stage 5): the sky rules by their own check, then wrong
     /// rules the check must catch; then the three parts go in, or bind where compiling the patched method
@@ -1834,7 +1899,7 @@ internal static class Program
     {
         int failures = 0;
         string rules = TerraformingReloaded.Comets.CometSkyRules.Check(TerraformingReloaded.Comets.CometSkyRules.Shipped);
-        failures += Judge(rules == null, "comet sky rules: " + (rules ?? "Unity's rotations, the day's angle, the scene rotation and the planet's axis in it, a body seen from the planet, a round orbit's place and its pole the tilt from the axis, bearings, the telescope's angles, and the time to a comet's highest"));
+        failures += Judge(rules == null, "comet sky rules: " + (rules ?? "Unity's rotations, the day's angle, the scene rotation and the planet's axis in it, a body seen from the planet, a round orbit's place and its pole the tilt from the axis, bearings, the telescope's angles, and its coarse sighting of the comet nearest its boresight"));
         var wrongRules = new (string What, TerraformingReloaded.Comets.CometSkyRules Rules)[]
         {
             ("a scene rotation turned in the wrong order", new SkyTurnedFirst()),
@@ -1848,8 +1913,14 @@ internal static class Program
             ("a bearing measured from east", new SkyAzimuthFromEast()),
             ("a height measured along north", new SkyHeightFromNorth()),
             ("a telescope tipped up by the height, not down from straight up", new SkyVerticalAsHeight()),
-            ("a next pass that is the comet rising, not its highest", new SkyNextRise()),
             ("an anomaly that runs at the comet's period over the planet's", new SkyAnomalyInverted()),
+            ("a telescope's sighting cut down to the 5 degrees below, not to the nearest", new SightingTruncated()),
+            ("a telescope's sighting to the nearest 10 degrees", new SightingTenDegrees()),
+            ("a telescope's sighting giving the height, not the angle down from straight up", new SightingHeightAsVertical()),
+            ("a telescope's sighting reading north as 360", new SightingNorthAt360()),
+            ("a telescope's sighting of a comet below the horizon", new SightingBelowHorizon()),
+            ("the first comet above the horizon sighted, not the one nearest the boresight", new NearestFirstUp()),
+            ("a comet below the horizon sighted when it is nearest the boresight", new NearestBelowHorizon()),
         };
         foreach (var wrong in wrongRules)
         {
@@ -1860,7 +1931,8 @@ internal static class Program
         {
             ("comet sky body", _ => TerraformingReloaded.Comets.CometSkyBodies.Apply()),
             ("comet sky safe point", h => TerraformingReloaded.Comets.CometSkyBodies.ApplySafePoint(h, CecilCallNames)),
-            ("comet aim readouts", TerraformingReloaded.Comets.CometAim.ApplyReadouts),
+            ("comet fire control's dish patches", TerraformingReloaded.Comets.CometFireControl.ApplyDishPatches),
+            ("comet telescope sighting", TerraformingReloaded.Comets.CometTelescope.Apply),
             ("comet map motherboard icons", TerraformingReloaded.Comets.CometSkyIcons.Apply),
         };
         foreach (var part in parts)
@@ -1936,24 +2008,74 @@ internal static class Program
     }
 
     /// <summary>
-    /// Deorbit: its warning by its own check, and the part itself refused while a part it rests on is off. Here
-    /// the rocket actions only bind (their save guard needs Unity), so the refusal is what can be seen.
+    /// Ground fire control: its rules by their own check and eleven wrong rules it must catch; the game's own dish
+    /// multiplier, called here, against the rule's; the landing's warning; and the part refused while a part it rests
+    /// on is off. Here the comets' save only binds (its patches need Unity), so the refusal is what can be seen.
     /// </summary>
-    private static int CheckDeorbit()
+    private static int CheckFireControl()
     {
         int failures = 0;
+        string rules = TerraformingReloaded.Comets.FireControl.Check(TerraformingReloaded.Comets.FireControl.Shipped);
+        failures += Judge(rules == null, "fire control rules: " + (rules ?? "the game's dish multiplier, the link at each dish's full power and never below the horizon, the burn by the rocket rule at its throttle, a compass bearing against the comet's track, Progress and the delta-v still needed, committed for good at Progress 1, the point under the comet laid on the map from the dish, the throw along its bearing 50 m for every m/s, short burns short on the same line, the landing area's edge, and the defaults' derivation"));
+        var wrongRules = new (string What, TerraformingReloaded.Comets.FireControl Rules)[]
+        {
+            ("a dish that puts all its watts on a comet however far off it points", new PointingIgnored()),
+            ("a link held with a comet below the horizon", new HorizonIgnored()),
+            ("a burn's delta-v as thrust over the mass it started with", new ConstantMassBurn()),
+            ("a burn that draws full-throttle fuel at any throttle", new ThrottleBlindFuel()),
+            ("coming down judged by the backward push alone, a push to the side counting toward it", new BackwardOnlyProgress()),
+            ("the delta-v still needed worked as if the push were straight back", new PushBlindComeDown()),
+            ("a burn that gives past its fuel", new BurnPastFuel()),
+            ("a push to the right of the comet's travel counted to its left", new LeftForRight()),
+            ("a longer throw landing nearer", new LongerThrowNearer()),
+            ("a burn cut short thrown as far as its fuel would have taken it, past where it was aimed", new CutShortPastAim()),
+            ("a throw that drifts off its line as it falls, the ground turning under it", new ThrowOffTheLine()),
+            ("a commitment point by the 0.23 disc, off the map", new DiscCommitPoint()),
+            ("a commitment point by the sine of the height, not the angle", new SineCommitPoint()),
+            ("a commitment point with east and north swapped", new MirroredCommitPoint()),
+            ("a commitment undone by a forward push", new CommitmentUndone()),
+            ("a throw counted before the comet is committed", new ThrowBeforeCommit()),
+            ("a throw that ignores the fall's seconds", new ThrowIgnoresFall()),
+            ("a landing past the landing area's edge", new LandingPastExtent()),
+            ("a push to the side before commitment thrown", new SidewaysThrown()),
+            ("a throw along the comet's track, as 0.23's orientation was, not its bearing", new ThrowAlongTrack()),
+        };
+        foreach (var wrong in wrongRules)
+        {
+            string caught = TerraformingReloaded.Comets.FireControl.Check(wrong.Rules);
+            failures += Judge(caught != null, "fire control rules check fails " + wrong.What + (caught != null ? ": " + caught : ""));
+        }
+        MethodInfo share = HarmonyLib.AccessTools.DeclaredMethod(typeof(Assets.Scripts.Objects.Electrical.SatelliteDish), "DegreesToWattageMultiplierPlaceholder", new[] { typeof(float) });
+        if (share == null)
+        {
+            Console.WriteLine("FAILED:  fire control: a Satellite dish no longer has its watts multiplier");
+            failures++;
+        }
+        else
+        {
+            string differs = TerraformingReloaded.Comets.CometFireControl.CompareShare(share, out bool compared);
+            if (compared)
+            {
+                failures += Judge(differs == null, "fire control: the game's own dish multiplier, every quarter degree from 0 to 180, " + (differs ?? "is the rule's"));
+            }
+            else
+            {
+                Console.WriteLine("bound:   fire control: the game's dish multiplier was found but could not be called outside a dish here");
+            }
+        }
         string warning = TerraformingReloaded.Comets.CometLand.CheckWarning();
-        failures += Judge(warning == null, "comet deorbit warning: " + (warning ?? "the seconds to impact, a player's distance and compass direction from it, or where it lands with no player, and what it brings or takes"));
+        failures += Judge(warning == null, "comet landing warning: " + (warning ?? "the seconds to impact, a player's distance and compass direction from it, or where it lands with no player, and what it brings or takes"));
         bool refused = false;
         try
         {
-            TerraformingReloaded.Comets.CometLand.Apply();
+            TerraformingReloaded.Comets.CometFireControl.Apply(new HarmonyLib.Harmony("patchcheck.fire.control"));
         }
         catch (InvalidOperationException e)
         {
-            refused = e.Message.Contains("rocket actions False");
+            refused = e.Message.Contains("a part a comet's landing needs is off");
         }
-        failures += Judge(refused && !TerraformingReloaded.Comets.CometLand.Installed, "comet deorbit is refused while the rocket actions are off, as they are outside Unity");
+        failures += Judge(refused && !TerraformingReloaded.Comets.CometFireControl.Installed && !TerraformingReloaded.Comets.CometLand.Installed,
+            "comet fire control is refused while a part its landing rests on is off, as one is outside Unity");
         return failures;
     }
 
@@ -2132,6 +2254,205 @@ internal static class Program
         return failures;
     }
 
+    private sealed class PointingIgnored : TerraformingReloaded.Comets.FireControl
+    {
+        public override double WattsShare(double degrees) => 1.0;
+    }
+
+    private sealed class HorizonIgnored : TerraformingReloaded.Comets.FireControl
+    {
+        public override bool Linked(bool working, double heightDegrees, double degreesOff, double fovDegrees, double settingWatts, double neededWatts) =>
+            base.Linked(working, 45.0, degreesOff, fovDegrees, settingWatts, neededWatts);
+    }
+
+    private sealed class ConstantMassBurn : TerraformingReloaded.Comets.FireControl
+    {
+        public override TerraformingReloaded.Comets.Push Segment(double cometKg, int engines, double fuelMoles, double throttle, double seconds, double fuelKgPerMole)
+        {
+            TerraformingReloaded.Comets.Push push = base.Segment(cometKg, engines, fuelMoles, throttle, seconds, fuelKgPerMole);
+            double mass = cometKg + TerraformingReloaded.Comets.CelestialRules.EngineMassKg * engines + fuelMoles * fuelKgPerMole;
+            double burnt = push.Spent / (engines * TerraformingReloaded.Comets.CelestialRules.EngineMolesPerSecond);
+            return new TerraformingReloaded.Comets.Push(engines * TerraformingReloaded.Comets.CelestialRules.EngineThrustNewtons / mass * burnt, push.Spent);
+        }
+    }
+
+    private sealed class ThrottleBlindFuel : TerraformingReloaded.Comets.FireControl
+    {
+        public override TerraformingReloaded.Comets.Push Segment(double cometKg, int engines, double fuelMoles, double throttle, double seconds, double fuelKgPerMole)
+        {
+            TerraformingReloaded.Comets.Push push = base.Segment(cometKg, engines, fuelMoles, throttle, seconds, fuelKgPerMole);
+            return new TerraformingReloaded.Comets.Push(push.DeltaV, throttle > 0.0 ? Math.Min(fuelMoles, engines * TerraformingReloaded.Comets.CelestialRules.EngineMolesPerSecond * seconds) : 0.0);
+        }
+    }
+
+    private sealed class BackwardOnlyProgress : TerraformingReloaded.Comets.FireControl
+    {
+        public override double Progress(double backward, double right, double orbitSpeed, double deorbitDeltaV) => backward / deorbitDeltaV;
+    }
+
+    private sealed class LeftForRight : TerraformingReloaded.Comets.FireControl
+    {
+        public override double PushFromTrack(double pushBearing, double trackBearing) => -base.PushFromTrack(pushBearing, trackBearing);
+    }
+
+    private sealed class LongerThrowNearer : TerraformingReloaded.Comets.FireControl
+    {
+        public override TerraformingReloaded.Comets.GroundPoint Landing(TerraformingReloaded.Comets.GroundPoint commit, double throwEast, double throwNorth, double fallSeconds, double extent)
+        {
+            double speed = Math.Sqrt(throwEast * throwEast + throwNorth * throwNorth);
+            double k = speed > 0.0 ? 100.0 / speed : 0.0;
+            return base.Landing(commit, throwEast * k, throwNorth * k, fallSeconds, extent);
+        }
+    }
+
+    private sealed class CutShortPastAim : TerraformingReloaded.Comets.FireControl
+    {
+        public override TerraformingReloaded.Comets.Burnt Advance(TerraformingReloaded.Comets.Burnt from, double cometKg, int engines, double fuelMoles, double throttle, double pushBearing,
+            double trackBearing, double seconds, double orbitSpeed, double deorbitDeltaV, double fuelKgPerMole)
+        {
+            TerraformingReloaded.Comets.Burnt real = base.Advance(from, cometKg, engines, fuelMoles, throttle, pushBearing, trackBearing, seconds, orbitSpeed, deorbitDeltaV, fuelKgPerMole);
+            if (!real.Committed)
+            {
+                return real;
+            }
+            TerraformingReloaded.Comets.Burnt all = base.Advance(from, cometKg, engines, fuelMoles, throttle, pushBearing, trackBearing, 1e9, orbitSpeed, deorbitDeltaV, fuelKgPerMole);
+            return new TerraformingReloaded.Comets.Burnt(real.Backward, real.Right, true, all.ThrowEast, all.ThrowNorth, real.Spent, real.Seconds, real.FuelOut, real.CommitAfter);
+        }
+    }
+
+    private sealed class ThrowOffTheLine : TerraformingReloaded.Comets.FireControl
+    {
+        public override TerraformingReloaded.Comets.GroundPoint Landing(TerraformingReloaded.Comets.GroundPoint commit, double throwEast, double throwNorth, double fallSeconds, double extent)
+        {
+            double turn = 15.0 * Math.PI / 180.0;
+            return base.Landing(commit, throwEast * Math.Cos(turn) + throwNorth * Math.Sin(turn), throwNorth * Math.Cos(turn) - throwEast * Math.Sin(turn), fallSeconds, extent);
+        }
+    }
+
+    private sealed class DiscCommitPoint : TerraformingReloaded.Comets.FireControl
+    {
+        public override TerraformingReloaded.Comets.GroundPoint CommitPoint(double centreX, double centreZ, TerraformingReloaded.Comets.SkyVector seen, double half)
+        {
+            double length = seen.Length;
+            double flat = Math.Sqrt(seen.X * seen.X + seen.Z * seen.Z);
+            double height = Math.Asin(seen.Y / length) * 180.0 / Math.PI;
+            double distance = 5100.0 * (90.0 - height) / 180.0;
+            return flat > 1e-12 * length
+                ? new TerraformingReloaded.Comets.GroundPoint(centreX + seen.X / flat * distance, centreZ + seen.Z / flat * distance)
+                : new TerraformingReloaded.Comets.GroundPoint(centreX, centreZ);
+        }
+    }
+
+    private sealed class SineCommitPoint : TerraformingReloaded.Comets.FireControl
+    {
+        public override TerraformingReloaded.Comets.GroundPoint CommitPoint(double centreX, double centreZ, TerraformingReloaded.Comets.SkyVector seen, double half)
+        {
+            double length = seen.Length;
+            double flat = Math.Sqrt(seen.X * seen.X + seen.Z * seen.Z);
+            if (!(flat > 1e-12 * length))
+            {
+                return new TerraformingReloaded.Comets.GroundPoint(centreX, centreZ);
+            }
+            double bearing = BearingOf(seen.X, seen.Z);
+            double distance = ToEdge(centreX, centreZ, bearing, half) * Math.Max(0.0, Math.Min(1.0, 1.0 - seen.Y / length));
+            return new TerraformingReloaded.Comets.GroundPoint(centreX + seen.X / flat * distance, centreZ + seen.Z / flat * distance);
+        }
+    }
+
+    private sealed class MirroredCommitPoint : TerraformingReloaded.Comets.FireControl
+    {
+        public override TerraformingReloaded.Comets.GroundPoint CommitPoint(double centreX, double centreZ, TerraformingReloaded.Comets.SkyVector seen, double half) =>
+            base.CommitPoint(centreX, centreZ, new TerraformingReloaded.Comets.SkyVector(seen.Z, seen.Y, seen.X), half);
+    }
+
+    private sealed class CommitmentUndone : TerraformingReloaded.Comets.FireControl
+    {
+        public override TerraformingReloaded.Comets.Burnt Advance(TerraformingReloaded.Comets.Burnt from, double cometKg, int engines, double fuelMoles, double throttle, double pushBearing,
+            double trackBearing, double seconds, double orbitSpeed, double deorbitDeltaV, double fuelKgPerMole)
+        {
+            // Progress worked through the whole burn, as 0.23 had it: every push against the orbit, committed only while it stays past 1.
+            double lasts = SecondsOfFuel(engines, fuelMoles, throttle);
+            double burnt = Math.Min(Math.Max(0.0, seconds), lasts);
+            TerraformingReloaded.Comets.Push push = Segment(cometKg, engines, fuelMoles, throttle, burnt, fuelKgPerMole);
+            Along(push.DeltaV, PushFromTrack(pushBearing, trackBearing), out double b, out double r);
+            double backward = from.Backward + b;
+            double right = from.Right + r;
+            bool committed = Progress(backward, right, orbitSpeed, deorbitDeltaV) >= 1.0;
+            double after = committed && !from.Committed ? burnt : double.NaN;
+            return new TerraformingReloaded.Comets.Burnt(backward, right, committed, from.ThrowEast, from.ThrowNorth, push.Spent, burnt, Math.Max(0.0, seconds) >= lasts, after);
+        }
+    }
+
+    private sealed class ThrowBeforeCommit : TerraformingReloaded.Comets.FireControl
+    {
+        public override TerraformingReloaded.Comets.Burnt Advance(TerraformingReloaded.Comets.Burnt from, double cometKg, int engines, double fuelMoles, double throttle, double pushBearing,
+            double trackBearing, double seconds, double orbitSpeed, double deorbitDeltaV, double fuelKgPerMole)
+        {
+            TerraformingReloaded.Comets.Burnt real = base.Advance(from, cometKg, engines, fuelMoles, throttle, pushBearing, trackBearing, seconds, orbitSpeed, deorbitDeltaV, fuelKgPerMole);
+            TerraformingReloaded.Comets.Push all = Segment(cometKg, engines, fuelMoles, throttle, real.Seconds, fuelKgPerMole);
+            Compass(pushBearing, out double east, out double north);
+            return new TerraformingReloaded.Comets.Burnt(real.Backward, real.Right, real.Committed, from.ThrowEast + all.DeltaV * east, from.ThrowNorth + all.DeltaV * north, real.Spent,
+                real.Seconds, real.FuelOut, real.CommitAfter);
+        }
+    }
+
+    private sealed class ThrowIgnoresFall : TerraformingReloaded.Comets.FireControl
+    {
+        public override TerraformingReloaded.Comets.GroundPoint Landing(TerraformingReloaded.Comets.GroundPoint commit, double throwEast, double throwNorth, double fallSeconds, double extent) =>
+            base.Landing(commit, throwEast, throwNorth, 1.0, extent);
+    }
+
+    private sealed class LandingPastExtent : TerraformingReloaded.Comets.FireControl
+    {
+        public override TerraformingReloaded.Comets.GroundPoint Landing(TerraformingReloaded.Comets.GroundPoint commit, double throwEast, double throwNorth, double fallSeconds, double extent) =>
+            base.Landing(commit, throwEast, throwNorth, fallSeconds, double.MaxValue);
+    }
+
+    private sealed class SidewaysThrown : TerraformingReloaded.Comets.FireControl
+    {
+        public override TerraformingReloaded.Comets.Burnt Advance(TerraformingReloaded.Comets.Burnt from, double cometKg, int engines, double fuelMoles, double throttle, double pushBearing,
+            double trackBearing, double seconds, double orbitSpeed, double deorbitDeltaV, double fuelKgPerMole)
+        {
+            TerraformingReloaded.Comets.Burnt real = base.Advance(from, cometKg, engines, fuelMoles, throttle, pushBearing, trackBearing, seconds, orbitSpeed, deorbitDeltaV, fuelKgPerMole);
+            if (from.Committed)
+            {
+                return real;
+            }
+            double side = real.Right - from.Right;
+            Compass(trackBearing + 90.0, out double east, out double north);
+            return new TerraformingReloaded.Comets.Burnt(real.Backward, real.Right, real.Committed, real.ThrowEast + side * east, real.ThrowNorth + side * north, real.Spent,
+                real.Seconds, real.FuelOut, real.CommitAfter);
+        }
+    }
+
+    private sealed class ThrowAlongTrack : TerraformingReloaded.Comets.FireControl
+    {
+        public override TerraformingReloaded.Comets.Burnt Advance(TerraformingReloaded.Comets.Burnt from, double cometKg, int engines, double fuelMoles, double throttle, double pushBearing,
+            double trackBearing, double seconds, double orbitSpeed, double deorbitDeltaV, double fuelKgPerMole)
+        {
+            double asTrack = double.IsNaN(trackBearing) ? pushBearing : trackBearing + 180.0 - pushBearing;
+            TerraformingReloaded.Comets.Burnt real = base.Advance(from, cometKg, engines, fuelMoles, throttle, pushBearing, trackBearing, seconds, orbitSpeed, deorbitDeltaV, fuelKgPerMole);
+            double dx = real.ThrowEast - from.ThrowEast;
+            double dz = real.ThrowNorth - from.ThrowNorth;
+            double speed = Math.Sqrt(dx * dx + dz * dz);
+            Compass(asTrack, out double east, out double north);
+            return new TerraformingReloaded.Comets.Burnt(real.Backward, real.Right, real.Committed, from.ThrowEast + speed * east, from.ThrowNorth + speed * north, real.Spent,
+                real.Seconds, real.FuelOut, real.CommitAfter);
+        }
+    }
+
+    private sealed class PushBlindComeDown : TerraformingReloaded.Comets.FireControl
+    {
+        public override double DeltaVToComeDown(double backward, double right, double pushDegrees, double orbitSpeed, double deorbitDeltaV) =>
+            base.DeltaVToComeDown(backward, right, 0.0, orbitSpeed, deorbitDeltaV);
+    }
+
+    private sealed class BurnPastFuel : TerraformingReloaded.Comets.FireControl
+    {
+        public override TerraformingReloaded.Comets.Push Segment(double cometKg, int engines, double fuelMoles, double throttle, double seconds, double fuelKgPerMole) =>
+            base.Segment(cometKg, engines, 1e9, throttle, seconds, fuelKgPerMole);
+    }
+
     private static List<string> Moved(List<string> calls, int from, int to)
     {
         List<string> moved = new List<string>(calls);
@@ -2251,29 +2572,74 @@ internal static class Program
             new TerraformingReloaded.Comets.TelescopeAim(bearing.Azimuth, Math.Max(0.0, Math.Min(90.0, bearing.Height)), bearing.Height >= 0.0);
     }
 
-    private sealed class SkyNextRise : TerraformingReloaded.Comets.CometSkyRules
-    {
-        public override double NextHighestSeconds(TerraformingReloaded.Comets.SkyFrame frame, TerraformingReloaded.Comets.SkyOrbit orbit, double simulationTime, double withinSeconds)
-        {
-            double step = 0.01;
-            double before = BearingOf(CometDirection(frame, orbit, simulationTime)).Height;
-            for (double seconds = step; seconds <= withinSeconds; seconds += step)
-            {
-                double now = BearingOf(CometDirection(frame, orbit, simulationTime + seconds * frame.TimeScale)).Height;
-                if (before <= 0.0 && now > 0.0)
-                {
-                    return seconds;
-                }
-                before = now;
-            }
-            return double.NaN;
-        }
-    }
-
     private sealed class SkyAnomalyInverted : TerraformingReloaded.Comets.CometSkyRules
     {
         public override double Anomaly(TerraformingReloaded.Comets.SkyOrbit orbit, double planetPeriodDays, double simulationTime) =>
             orbit.EpochDegrees + orbit.PeriodDays / planetPeriodDays * simulationTime;
+    }
+
+    private sealed class SightingTruncated : TerraformingReloaded.Comets.CometSkyRules
+    {
+        public override TerraformingReloaded.Comets.TelescopeAim Sighting(TerraformingReloaded.Comets.Bearing bearing) =>
+            new TerraformingReloaded.Comets.TelescopeAim(Math.Floor(bearing.Azimuth / 5.0) * 5.0 % 360.0, Math.Max(0.0, Math.Min(90.0, Math.Floor((90.0 - bearing.Height) / 5.0) * 5.0)), bearing.Height > 0.0);
+    }
+
+    private sealed class SightingTenDegrees : TerraformingReloaded.Comets.CometSkyRules
+    {
+        public override TerraformingReloaded.Comets.TelescopeAim Sighting(TerraformingReloaded.Comets.Bearing bearing) =>
+            new TerraformingReloaded.Comets.TelescopeAim(Math.Round(bearing.Azimuth / 10.0) * 10.0 % 360.0, Math.Max(0.0, Math.Min(90.0, Math.Round((90.0 - bearing.Height) / 10.0) * 10.0)), bearing.Height > 0.0);
+    }
+
+    private sealed class SightingHeightAsVertical : TerraformingReloaded.Comets.CometSkyRules
+    {
+        public override TerraformingReloaded.Comets.TelescopeAim Sighting(TerraformingReloaded.Comets.Bearing bearing)
+        {
+            TerraformingReloaded.Comets.TelescopeAim right = base.Sighting(bearing);
+            return new TerraformingReloaded.Comets.TelescopeAim(right.Horizontal, 90.0 - right.Vertical, right.Reachable);
+        }
+    }
+
+    private sealed class SightingNorthAt360 : TerraformingReloaded.Comets.CometSkyRules
+    {
+        public override TerraformingReloaded.Comets.TelescopeAim Sighting(TerraformingReloaded.Comets.Bearing bearing)
+        {
+            TerraformingReloaded.Comets.TelescopeAim right = base.Sighting(bearing);
+            return new TerraformingReloaded.Comets.TelescopeAim(right.Horizontal == 0.0 && bearing.Azimuth > 180.0 ? 360.0 : right.Horizontal, right.Vertical, right.Reachable);
+        }
+    }
+
+    private sealed class SightingBelowHorizon : TerraformingReloaded.Comets.CometSkyRules
+    {
+        public override TerraformingReloaded.Comets.TelescopeAim Sighting(TerraformingReloaded.Comets.Bearing bearing)
+        {
+            TerraformingReloaded.Comets.TelescopeAim right = base.Sighting(bearing);
+            return new TerraformingReloaded.Comets.TelescopeAim(right.Horizontal, right.Vertical, true);
+        }
+    }
+
+    private sealed class NearestFirstUp : TerraformingReloaded.Comets.CometSkyRules
+    {
+        public override int Nearest(TerraformingReloaded.Comets.SkyVector boresight, TerraformingReloaded.Comets.SkyVector[] directions) =>
+            Array.FindIndex(directions, d => BearingOf(d).Height > 0.0);
+    }
+
+    private sealed class NearestBelowHorizon : TerraformingReloaded.Comets.CometSkyRules
+    {
+        public override int Nearest(TerraformingReloaded.Comets.SkyVector boresight, TerraformingReloaded.Comets.SkyVector[] directions)
+        {
+            int best = -1;
+            double bestAngle = double.PositiveInfinity;
+            for (int i = 0; i < directions.Length; i++)
+            {
+                double angle = TerraformingReloaded.Comets.SkyVector.AngleDegrees(boresight, directions[i]);
+                if (angle < bestAngle)
+                {
+                    best = i;
+                    bestAngle = angle;
+                }
+            }
+            return best;
+        }
     }
 
     private static int Judge(bool passed, string what)

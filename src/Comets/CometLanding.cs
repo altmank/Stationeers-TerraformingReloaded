@@ -8,8 +8,8 @@ using Assets.Scripts.Networking;
 namespace TerraformingReloaded.Comets
 {
     /// <summary>
-    /// A comet brought down from orbit, falling until it lands (docs/COMET-ROCKETS.md, "Bring it down"). Gone
-    /// from the space map and the sky the moment its burn fires; it lands where the burn put it once its fall,
+    /// A comet brought down from orbit, falling until it lands (docs/COMET-ROCKETS.md, "Bring it down" and "Ground
+    /// fire control", "Landing on and off the map"). Gone from the space map and the sky the moment its burn ends; it lands where the burn put it once its fall,
     /// <see cref="FallSeconds"/>, has passed on the clock every machine shares. Never changed once made: a
     /// change is a new one. Like a flight, a fall is held as the moment it went on the clock and the seconds it
     /// had fallen then, so a fall read from a save lands at the clock time it would have.
@@ -50,7 +50,7 @@ namespace TerraformingReloaded.Comets
         /// <summary>Every random choice in the show.</summary>
         public readonly int Seed;
 
-        /// <summary>Seconds from the burn to the impact (CelestialTuning.EntryWindowSeconds at the burn).</summary>
+        /// <summary>Seconds from the burn's end to the impact (CelestialTuning.EntryWindowSeconds at the burn).</summary>
         public readonly double FallSeconds;
 
         /// <summary>When the fall went on the clock: the burn, or the load that brought it back. NaN off the clock.</summary>
@@ -59,12 +59,12 @@ namespace TerraformingReloaded.Comets
         /// <summary>Seconds it had fallen at <see cref="MarkClock"/>.</summary>
         public readonly double MarkFallen;
 
-        /// <summary>How it was brought down, for the log and tools/LiveCheck. The host's own; empty on a joining player's game.</summary>
-        public readonly LandingAim Aim;
+        /// <summary>The burn that brought it down, for the log and tools/LiveCheck. The host's own; empty on a joining player's game.</summary>
+        public readonly LandingBurn Burn;
 
         public CometLanding(int cometId, CometKind kind, Chemistry.GasType[] gases, double[] moles, double mineralKg, double airKgPerKg, double showMoles,
             double impactX, double impactY, double impactZ, double travelX, double travelY, double travelZ, int seed, double fallSeconds, double markClock, double markFallen,
-            LandingAim aim)
+            LandingBurn burn)
         {
             CometId = cometId;
             Kind = kind;
@@ -83,7 +83,7 @@ namespace TerraformingReloaded.Comets
             FallSeconds = fallSeconds;
             MarkClock = markClock;
             MarkFallen = markFallen;
-            Aim = aim ?? LandingAim.None;
+            Burn = burn ?? LandingBurn.None;
         }
 
         public bool OnClock => !double.IsNaN(MarkClock);
@@ -109,11 +109,11 @@ namespace TerraformingReloaded.Comets
 
         /// <summary>The same fall taken off the clock where it stands at <paramref name="clock"/>, as a save takes one off.</summary>
         public CometLanding OffClock(double clock) =>
-            new CometLanding(CometId, Kind, Gases, Moles, MineralKg, AirKgPerKg, ShowMoles, ImpactX, ImpactY, ImpactZ, TravelX, TravelY, TravelZ, Seed, FallSeconds, double.NaN, FallenAt(clock), Aim);
+            new CometLanding(CometId, Kind, Gases, Moles, MineralKg, AirKgPerKg, ShowMoles, ImpactX, ImpactY, ImpactZ, TravelX, TravelY, TravelZ, Seed, FallSeconds, double.NaN, FallenAt(clock), Burn);
 
         /// <summary>A fall read from a save put back on the clock: from now it falls on from what it had fallen then.</summary>
         public CometLanding BackOnClock(double clock) =>
-            new CometLanding(CometId, Kind, Gases, Moles, MineralKg, AirKgPerKg, ShowMoles, ImpactX, ImpactY, ImpactZ, TravelX, TravelY, TravelZ, Seed, FallSeconds, clock, MarkFallen, Aim);
+            new CometLanding(CometId, Kind, Gases, Moles, MineralKg, AirKgPerKg, ShowMoles, ImpactX, ImpactY, ImpactZ, TravelX, TravelY, TravelZ, Seed, FallSeconds, clock, MarkFallen, Burn);
 
         /// <summary>What is wrong with it as read from a save or the wire, or null. Nothing read is trusted.</summary>
         public string Refusal()
@@ -209,14 +209,19 @@ namespace TerraformingReloaded.Comets
                 FallSeconds = Exact(FallSeconds),
                 Fallen = Exact(FallenAt(clock)),
                 Gases = new List<CometSaveGas>(),
-                Rocket = Aim.RocketId,
-                Bay = Aim.BayId,
-                Tracked = Aim.Tracked,
-                Sky = Exact(Aim.SkyX) + " " + Exact(Aim.SkyZ),
-                Target = Exact(Aim.TargetX) + " " + Exact(Aim.TargetZ),
-                Steered = Exact(Aim.Steered),
-                FuelSpent = Exact(Aim.FuelSpent),
-                FuelLeft = Exact(Aim.FuelLeft),
+                Dish = Burn.DishId,
+                At = Exact(Burn.DishX) + " " + Exact(Burn.DishZ),
+                Map = Exact(Burn.MapHalf),
+                Extent = Exact(Burn.Extent),
+                Backward = Exact(Burn.Backward),
+                Right = Exact(Burn.Right),
+                Commit = Exact(Burn.CommitX) + " " + Exact(Burn.CommitZ),
+                CommitClock = Exact(Burn.CommitClock),
+                CommitSimulationTime = Exact(Burn.CommitSimulationTime),
+                Throw = Exact(Burn.ThrowEast) + " " + Exact(Burn.ThrowNorth),
+                Spent = Exact(Burn.Spent),
+                FuelLeft = Exact(Burn.FuelLeft),
+                BurnSeconds = Exact(Burn.BurnSeconds),
             };
             for (int i = 0; i < Gases.Length; i++)
             {
@@ -248,12 +253,16 @@ namespace TerraformingReloaded.Comets
             }
             double[] impact = Numbers(record.Impact, 3);
             double[] travel = Numbers(record.Travel, 3);
-            double[] sky = Numbers(record.Sky, 2);
-            double[] target = Numbers(record.Target, 2);
-            LandingAim aim = new LandingAim(record.Rocket, record.Bay, record.Tracked, sky[0], sky[1], target[0], target[1], double.NaN, double.NaN, double.NaN, double.NaN,
-                Number(record.Steered), Number(record.FuelSpent), Number(record.FuelLeft), 0, double.NaN, double.NaN);
+            double[] at = Numbers(record.At, 2);
+            double[] commit = Numbers(record.Commit, 2);
+            double[] thrown = Numbers(record.Throw, 2);
+            // A version 3 or 4 save's fall was brought down by an earlier rule: what this build records of the burn is
+            // not there, which the load takes as NaN. Only the log and tools/LiveCheck read it.
+            LandingBurn burn = new LandingBurn(record.Dish, at[0], at[1], Number(record.Map), Number(record.Extent), Number(record.Backward), Number(record.Right),
+                commit[0], commit[1], Number(record.CommitClock), Number(record.CommitSimulationTime), thrown[0], thrown[1], Number(record.Spent), Number(record.FuelLeft),
+                double.NaN, double.NaN, Number(record.BurnSeconds), double.NaN);
             CometLanding landing = new CometLanding(record.Comet, kind, types.ToArray(), moles.ToArray(), Number(record.MineralKg), Number(record.AirKgPerKg), Number(record.ShowMoles),
-                impact[0], impact[1], impact[2], travel[0], travel[1], travel[2], record.Seed, Number(record.FallSeconds), double.NaN, Number(record.Fallen), aim);
+                impact[0], impact[1], impact[2], travel[0], travel[1], travel[2], record.Seed, Number(record.FallSeconds), double.NaN, Number(record.Fallen), burn);
             refused = landing.Refusal();
             return refused == null ? landing : null;
         }
@@ -282,55 +291,75 @@ namespace TerraformingReloaded.Comets
         }
     }
 
-    /// <summary>How a comet was brought down: the rocket and bay, the sky point, the target and the burn, as the bay's aim had them.</summary>
-    internal sealed class LandingAim
+    /// <summary>The burn that brought a comet down, as the host had it when the burn ended.</summary>
+    internal sealed class LandingBurn
     {
-        public static readonly LandingAim None = new LandingAim(0L, 0L, false, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN,
-            double.NaN, double.NaN, double.NaN, 0, double.NaN, double.NaN);
+        public static readonly LandingBurn None = new LandingBurn(0L, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN,
+            double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN);
 
-        public readonly long RocketId;
-        public readonly long BayId;
-        public readonly bool Tracked;
-        public readonly double SkyX;
-        public readonly double SkyZ;
-        public readonly double TargetX;
-        public readonly double TargetZ;
-        public readonly double PadX;
-        public readonly double PadZ;
-        public readonly double Radius;
-        public readonly double Reach;
-        public readonly double Steered;
-        public readonly double FuelSpent;
+        /// <summary>The dish that commanded its last stretch (0 for the staging verb), and where it stood.</summary>
+        public readonly long DishId;
+        public readonly double DishX;
+        public readonly double DishZ;
+
+        /// <summary>The map's half-width and the landing area's, metres from the middle of the map.</summary>
+        public readonly double MapHalf;
+        public readonly double Extent;
+
+        /// <summary>What the burn gave against the orbit, backward along the comet's track and to the right, m/s, up to committing it.</summary>
+        public readonly double Backward;
+        public readonly double Right;
+
+        /// <summary>Where it was committed, on the ground, and when, on the clock and as the sky's time.</summary>
+        public readonly double CommitX;
+        public readonly double CommitZ;
+        public readonly double CommitClock;
+        public readonly double CommitSimulationTime;
+
+        /// <summary>The throw after that, m/s east and north.</summary>
+        public readonly double ThrowEast;
+        public readonly double ThrowNorth;
+
+        /// <summary>The fuel it spent and left.</summary>
+        public readonly double Spent;
         public readonly double FuelLeft;
-        public readonly int Frame;
-        public readonly double Clock;
-        public readonly double Fuel;
 
-        public LandingAim(long rocketId, long bayId, bool tracked, double skyX, double skyZ, double targetX, double targetZ, double padX, double padZ, double radius, double reach,
-            double steered, double fuelSpent, double fuelLeft, int frame, double clock, double fuel)
+        /// <summary>When it ended, on the clock and as the sky's time.</summary>
+        public readonly double EndClock;
+        public readonly double EndSimulationTime;
+
+        /// <summary>Seconds it ran, and when it began on the clock.</summary>
+        public readonly double BurnSeconds;
+        public readonly double StartClock;
+
+        public LandingBurn(long dishId, double dishX, double dishZ, double mapHalf, double extent, double backward, double right, double commitX, double commitZ,
+            double commitClock, double commitSimulationTime, double throwEast, double throwNorth, double spent, double fuelLeft, double endClock, double endSimulationTime,
+            double burnSeconds, double startClock)
         {
-            RocketId = rocketId;
-            BayId = bayId;
-            Tracked = tracked;
-            SkyX = skyX;
-            SkyZ = skyZ;
-            TargetX = targetX;
-            TargetZ = targetZ;
-            PadX = padX;
-            PadZ = padZ;
-            Radius = radius;
-            Reach = reach;
-            Steered = steered;
-            FuelSpent = fuelSpent;
+            DishId = dishId;
+            DishX = dishX;
+            DishZ = dishZ;
+            MapHalf = mapHalf;
+            Extent = extent;
+            Backward = backward;
+            Right = right;
+            CommitX = commitX;
+            CommitZ = commitZ;
+            CommitClock = commitClock;
+            CommitSimulationTime = commitSimulationTime;
+            ThrowEast = throwEast;
+            ThrowNorth = throwNorth;
+            Spent = spent;
             FuelLeft = fuelLeft;
-            Frame = frame;
-            Clock = clock;
-            Fuel = fuel;
+            EndClock = endClock;
+            EndSimulationTime = endSimulationTime;
+            BurnSeconds = burnSeconds;
+            StartClock = startClock;
         }
     }
 
     /// <summary>
-    /// A falling comet as a save records it (CometSaveFile, version 3). Every fraction is text of seventeen
+    /// A falling comet as a save records it (CometSaveFile, version 3 on). Every fraction is text of seventeen
     /// significant digits, so the fall read back lands at the same clock time to the last bit.
     /// </summary>
     public class CometLandingRecord
@@ -360,19 +389,25 @@ namespace TerraformingReloaded.Comets
         [XmlArray("Gases"), XmlArrayItem("Gas")]
         public List<CometSaveGas> Gases;
 
-        public long Rocket;
-        public long Bay;
-        public bool Tracked;
+        /// <summary>
+        /// The burn that brought it down (version 5): the dish and where it stood (x z), the map's and the landing area's
+        /// half-widths, what it gave against the orbit, where and when it was committed (x z), the throw (east north),
+        /// and the fuel it spent and left.
+        /// </summary>
+        public long Dish;
 
-        /// <summary>x z of the sky point at the burn.</summary>
-        public string Sky;
-
-        /// <summary>x z of the target; NaN NaN untracked.</summary>
-        public string Target;
-
-        public string Steered;
-        public string FuelSpent;
+        public string At;
+        public string Map;
+        public string Extent;
+        public string Backward;
+        public string Right;
+        public string Commit;
+        public string CommitClock;
+        public string CommitSimulationTime;
+        public string Throw;
+        public string Spent;
         public string FuelLeft;
+        public string BurnSeconds;
     }
 
     /// <summary>
@@ -393,23 +428,26 @@ namespace TerraformingReloaded.Comets
         public readonly double FallSeconds;
         public readonly double ShowMoles;
 
-        /// <summary>The host's: how the burn was aimed and what it spent. NaN on a joining player's game.</summary>
-        public readonly bool Tracked;
-        public readonly long RocketId;
-        public readonly long BayId;
-        public readonly double SkyX;
-        public readonly double SkyZ;
-        public readonly double TargetX;
-        public readonly double TargetZ;
-        public readonly double PadX;
-        public readonly double PadZ;
-        public readonly double Radius;
-        public readonly double Reach;
-        public readonly double Steered;
-        public readonly double Fuel;
-        public readonly double FuelSpent;
+        /// <summary>The host's: the burn that brought it down. NaN (and dish 0) on a joining player's game.</summary>
+        public readonly long DishId;
+        public readonly double DishX;
+        public readonly double DishZ;
+        public readonly double MapHalf;
+        public readonly double Extent;
+        public readonly double Backward;
+        public readonly double Right;
+        public readonly double CommitX;
+        public readonly double CommitZ;
+        public readonly double CommitClock;
+        public readonly double CommitSimulationTime;
+        public readonly double ThrowEast;
+        public readonly double ThrowNorth;
+        public readonly double Spent;
         public readonly double FuelLeft;
-        public readonly int AimFrame;
+        public readonly double EndClock;
+        public readonly double EndSimulationTime;
+        public readonly double BurnSeconds;
+        public readonly double StartClock;
 
         /// <summary>An ice comet's gases and the moles of each that reach the planet; a mineral comet's mass and the air it takes per kilogram.</summary>
         public readonly Chemistry.GasType[] Gases;
@@ -427,23 +465,26 @@ namespace TerraformingReloaded.Comets
             ImpactClock = landing.ImpactClock;
             FallSeconds = landing.FallSeconds;
             ShowMoles = landing.ShowMoles;
-            LandingAim aim = landing.Aim;
-            Tracked = aim.Tracked;
-            RocketId = aim.RocketId;
-            BayId = aim.BayId;
-            SkyX = aim.SkyX;
-            SkyZ = aim.SkyZ;
-            TargetX = aim.TargetX;
-            TargetZ = aim.TargetZ;
-            PadX = aim.PadX;
-            PadZ = aim.PadZ;
-            Radius = aim.Radius;
-            Reach = aim.Reach;
-            Steered = aim.Steered;
-            Fuel = aim.Fuel;
-            FuelSpent = aim.FuelSpent;
-            FuelLeft = aim.FuelLeft;
-            AimFrame = aim.Frame;
+            LandingBurn burn = landing.Burn;
+            DishId = burn.DishId;
+            DishX = burn.DishX;
+            DishZ = burn.DishZ;
+            MapHalf = burn.MapHalf;
+            Extent = burn.Extent;
+            Backward = burn.Backward;
+            Right = burn.Right;
+            CommitX = burn.CommitX;
+            CommitZ = burn.CommitZ;
+            CommitClock = burn.CommitClock;
+            CommitSimulationTime = burn.CommitSimulationTime;
+            ThrowEast = burn.ThrowEast;
+            ThrowNorth = burn.ThrowNorth;
+            Spent = burn.Spent;
+            FuelLeft = burn.FuelLeft;
+            EndClock = burn.EndClock;
+            EndSimulationTime = burn.EndSimulationTime;
+            BurnSeconds = burn.BurnSeconds;
+            StartClock = burn.StartClock;
             Gases = (Chemistry.GasType[])landing.Gases.Clone();
             Moles = (double[])landing.Moles.Clone();
             MineralKg = landing.MineralKg;

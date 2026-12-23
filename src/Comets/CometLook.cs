@@ -9,7 +9,9 @@ namespace TerraformingReloaded.Comets
     /// (<see cref="CometSizes"/>), and how long its flash may hold the view (docs/COMET.md, "Size from
     /// yield", "The look"). Every length here is a share of the fireball, the cap or the dust's reach,
     /// so a comet of any size keeps the same proportions; the counts are fixed, so a bigger comet is
-    /// drawn with bigger puffs, not more of them.
+    /// drawn with bigger puffs, not more of them. The fireball is drawn in a frame scaled to its radius
+    /// as it grows, so its layers are shares of that radius and the fire reaches as far as the heat
+    /// does at every moment (<see cref="DrawnFireballShare()"/>).
     ///
     /// Plain arithmetic with no game or Unity calls, so tools/PatchCheck runs
     /// <see cref="Check(CometLook)"/> outside the game. The parts are virtual so PatchCheck can hand
@@ -25,7 +27,7 @@ namespace TerraformingReloaded.Comets
         /// <summary>The particles the head's tail, sparks and smoke hold at most, alive past the impact.</summary>
         public const int HeadParticles = 500 + 600 + 700;
 
-        /// <summary>Particles that are not the cloud's layers: the thrown rocks, their rain, and each reaction's own layer at its largest.</summary>
+        /// <summary>Particles that are not the cloud's layers: the thrown rocks, their rain, and each reaction's own layer at its largest (a burning comet's second fire, dry ice, toxic haze, ionised shimmer).</summary>
         public const int OtherParticles = 220 + 180 + 90 + 200 + 160 + 200;
 
         /// <summary>An overlay this opaque or more is a white frame: the ground behind it no longer reads.</summary>
@@ -126,6 +128,103 @@ namespace TerraformingReloaded.Comets
         }
 
         public static double GrowSeconds(CometSizes sizes) => Math.Max(0.6, sizes.FireballSeconds);
+
+        /// <summary>The puff of flame every layer of the fireball is drawn with (<see cref="CometFlame"/>).</summary>
+        public virtual CometFlame Flame => CometFlame.Shipped;
+
+        /// <summary>
+        /// The fire: puffs of flame made anywhere inside this share of the ball's radius, drifting
+        /// outward at most this far over a life, and this wide at birth (a diameter, as a share of the
+        /// ball's radius), growing by <see cref="FireGrowth"/> over their life. The ball's frame is
+        /// scaled to its radius as it grows, so these hold at every moment, not only at full size.
+        /// </summary>
+        public virtual double FireReach => 0.48;
+
+        public virtual double FireDrift => 0.05;
+
+        public virtual double FirePuffMin => 0.65;
+
+        public virtual double FirePuffMax => 1.0;
+
+        public const double FireGrowth = 1.15;
+
+        /// <summary>The fire's glow: light added over the fire nearer its heart, so the fireball is brightest in its middle.</summary>
+        public const double GlowReach = 0.3;
+
+        public const double GlowDrift = 0.04;
+
+        public const double GlowPuffMin = 0.6;
+
+        public const double GlowPuffMax = 0.85;
+
+        public const double GlowGrowth = 1.1;
+
+        /// <summary>A burning comet's second fire, rolling up inside the first a second or two after it.</summary>
+        public const double SecondReach = 0.4;
+
+        public const double SecondDrift = 0.05;
+
+        public const double SecondPuffMin = 0.75;
+
+        public const double SecondPuffMax = 1.05;
+
+        public const double SecondGrowth = 1.15;
+
+        /// <summary>
+        /// How far out a layer of the fireball is drawn, as a share of the ball's radius: its reach, its
+        /// drift, and half its widest puff grown, as far out in the puff as the flame's texture holds
+        /// 99 % of its opacity (<see cref="CometFlame.Measures.Outer"/>).
+        /// </summary>
+        public static double Extent(double reach, double drift, double puffMax, double growth, double outer) => reach + drift + 0.5 * puffMax * growth * outer;
+
+        /// <summary>
+        /// The farthest any layer of the fireball is drawn from its middle, as a share of its radius
+        /// (<see cref="BallRadius"/>, which grows to the fireball's R, the heat zone): its fire, its glow
+        /// or a burning comet's second fire.
+        /// </summary>
+        public double DrawnFireballShare() => DrawnFireballShare(CometFlame.Measure(Flame).Outer);
+
+        public double DrawnFireballShare(double outer) =>
+            Math.Max(FireExtent(outer), Math.Max(Extent(GlowReach, GlowDrift, GlowPuffMax, GlowGrowth, outer), Extent(SecondReach, SecondDrift, SecondPuffMax, SecondGrowth, outer)));
+
+        private static readonly Lazy<double> ShippedShare = new Lazy<double>(() => Shipped.DrawnFireballShare());
+
+        /// <summary>The shipped look's <see cref="DrawnFireballShare()"/>, measured once.</summary>
+        public static double ShippedDrawnFireballShare => ShippedShare.Value;
+
+        /// <summary>How far out the fire itself is drawn, as a share of the ball's radius.</summary>
+        public double FireExtent(double outer) => Extent(FireReach, FireDrift, FirePuffMax, FireGrowth, outer);
+
+        /// <summary>The fire reaches at least this share of the ball's radius and nothing reaches past it: what is drawn burning is the heat zone, not a ball inside it or fire beyond it.</summary>
+        public const double FireReachesAtLeast = 0.95;
+
+        /// <summary>
+        /// The most the fireball's fire and glow may draw over its disc at once, in quads at their
+        /// largest against the disc's own area: what bounds what the fire costs the screen when the
+        /// fireball fills it.
+        /// </summary>
+        public const double FireFillAtMost = 40.0;
+
+        /// <summary>The quads the fire and its glow draw at their largest, against the fireball's disc.</summary>
+        public double FireFill(CometSizes sizes)
+        {
+            double r = sizes.FireballMetres, fill = 0.0;
+            foreach (string name in new[] { "fire", "fire glow" })
+            {
+                CometLayer layer = Layer(sizes, name);
+                double side = layer.PuffMaxMetres * layer.GrowsTo / r;
+                fill += layer.Count * side * side / Math.PI;
+            }
+            return fill;
+        }
+
+        /// <summary>Seconds a puff of flame lives at most, short beside the fireball's growth so it churns; and the share of that it lives at least.</summary>
+        public static double FireLife(CometSizes sizes) => Math.Max(0.5, Math.Min(10.0, 0.3 * GrowSeconds(sizes)));
+
+        public const double FireLifeFrom = 0.6;
+
+        /// <summary>How strongly the fire is fed with new flame at this heat (<see cref="BallHeat"/>), 1 to 0: in full while it glows, none once it has cooled to smoke.</summary>
+        public virtual double FireFeed(double heat) => Clamp01((heat - 0.05) / 0.15);
 
         // ------------------------------------------------------------------ the stem
 
@@ -270,7 +369,7 @@ namespace TerraformingReloaded.Comets
 
         // ------------------------------------------------------------------ the layers
 
-        /// <summary>The fireball's surface and every layer of the cloud, at its full size.</summary>
+        /// <summary>The fireball's fire and every layer of the cloud, at its full size.</summary>
         public virtual IList<CometLayer> Layers(CometSizes sizes)
         {
             double r = sizes.FireballMetres;
@@ -280,8 +379,8 @@ namespace TerraformingReloaded.Comets
             double topDiameter = 2.0 * StemRadius(sizes, capHigh);
             return new[]
             {
-                new CometLayer("fireball", 1, 2.0 * r, 2.0 * r, 1.0, 4.0, r, "R", "R"),
-                new CometLayer("boils", 40, 0.3 * r, 0.55 * r, 1.2, 1.0, 0.85 * r, "R", "R"),
+                new CometLayer("fire", 70, FirePuffMin * r, FirePuffMax * r, FireGrowth, 0.8, FireReach * r, "R", "R"),
+                new CometLayer("fire glow", 24, GlowPuffMin * r, GlowPuffMax * r, GlowGrowth, 0.8, GlowReach * r, "R", "R"),
                 new CometLayer("stem", 260, StemPuffMin * rootDiameter, StemPuffMax * rootDiameter, topDiameter / rootDiameter, 0.8, 0.5 * rootDiameter, "R", "R"),
                 new CometLayer("stem glow", 80, 0.5 * r, 0.9 * r, 1.6, 1.0, 0.25 * r, "R", "R"),
                 new CometLayer("cap top", 200, CapPuffMin * cap, CapPuffMax * cap, 1.25, 0.8, (CapRingShare + CapTubeShare) * cap, "cap", "cap"),
@@ -347,6 +446,28 @@ namespace TerraformingReloaded.Comets
             {
                 return string.Format(c, "a cloud puff is {0:0.##} opaque at its middle at night, under {1}: the cloud is a haze", byNight, PuffOpacityAtLeast);
             }
+            // ---- the fireball's flame: fire, not a ball; and drawn as far as the heat reaches.
+            CometFlame.Measures flame = CometFlame.Measure(look.Flame);
+            string flameVerdict = CometFlame.Judge(flame);
+            if (flameVerdict != null)
+            {
+                return flameVerdict;
+            }
+            double reaches = look.FireExtent(flame.Outer), drawn = look.DrawnFireballShare(flame.Outer);
+            if (reaches < FireReachesAtLeast || drawn > 1.0 + 1e-9)
+            {
+                return string.Format(c, "the fireball's fire is drawn out to {0:0.###} of its radius and its farthest layer to {1:0.###}: the fire must reach at least {2} of it and nothing past it, so what is drawn burning is the heat zone",
+                    reaches, drawn, FireReachesAtLeast);
+            }
+            foreach (double heat in new[] { 1.0, 0.5, 0.2, 0.1, 0.05, 0.0 })
+            {
+                double feed = look.FireFeed(heat);
+                if (!(feed >= 0.0 && feed <= 1.0) || (heat >= 0.2 && feed < 1.0) || (heat <= 0.05 && feed > 0.0))
+                {
+                    return string.Format(c, "the fireball's fire is fed at {0:0.###} at heat {1}: in full while it glows, none once it is smoke", feed, heat);
+                }
+            }
+
             foreach (double moles in new[] { 1e3, 1e5, 1e6, 1e7, 3.6e7, 1e8, 1e9 })
             {
                 CometSizes sizes = yield.For(moles, CelestialTuning.Defaults);
@@ -452,6 +573,28 @@ namespace TerraformingReloaded.Comets
                     }
                 }
 
+                // ---- the fire costs the screen no more than its bound when the fireball fills it.
+                double fill = look.FireFill(sizes);
+                if (fill > FireFillAtMost)
+                {
+                    return string.Format(c, "a comet of {0:0.#E+0} mol draws its fire over {1:0.#} times its disc at once, against at most {2}: too costly when the fireball fills the screen", moles, fill, FireFillAtMost);
+                }
+
+                // ---- the fire is fed no faster than its limits hold, from its opening burst on.
+                double fireLife = FireLife(sizes);
+                foreach (string name in new[] { "fire", "fire glow" })
+                {
+                    int limit = look.Layer(sizes, name).Count;
+                    double held = look.FedRate(limit, fireLife, 0.0, look.FireFeed(1.0)) * fireLife;
+                    int burst = look.OpeningBurst(limit, FireLifeFrom * fireLife, fireLife);
+                    double first = burst + look.FedRate(limit, fireLife, 0.0, 1.0) * FireLifeFrom * fireLife;
+                    if (held > limit * (1.0 + 1e-9) || held < 0.99 * limit || burst < 0 || first > limit * (1.0 + 1e-9))
+                    {
+                        return string.Format(c, "a comet of {0:0.#E+0} mol feeds its {1} with {2:0.#} puffs over their longest life of {3:0.##} s and opens it with {4}, against its limit of {5}",
+                            moles, name, held, fireLife, burst, limit);
+                    }
+                }
+
                 // ---- the layers: each sized to the part of the cloud it draws.
                 IList<CometLayer> layers = look.Layers(sizes);
                 int count = 0;
@@ -486,7 +629,7 @@ namespace TerraformingReloaded.Comets
                 }
                 foreach (CometLayer layer in layers)
                 {
-                    if (layer.Name != "fireball" && layer.ScreenShare > 1.0)
+                    if (layer.ScreenShare > 1.0)
                     {
                         return "a puff of '" + layer.Name + "' may cover more than the whole screen";
                     }
