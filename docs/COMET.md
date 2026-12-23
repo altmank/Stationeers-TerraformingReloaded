@@ -206,6 +206,11 @@ The sequence:
 6. **After:** falling debris pops (flare air bursts) at random points in the sky; the storm loop fading in and
    out, muffled when the player is indoors.
 
+Every sound the show starts ends with it (0.25.1): the gust loops in the game, and up to 0.25.0 it blew on after the
+show. The game lends its sources from a pool and gives a finished one to any other sound, so the show stops a source
+only while it still plays the clips the show gave it, and lets go of finished ones every frame (`CometVoices`,
+checked on a made-up pool by `CometVoicesCheck`).
+
 ## 8. The darker sky
 
 After impact the dust spreads and the sky dims to a depth set by the comet's size, then recovers:
@@ -276,6 +281,9 @@ one pass, `CometZonePass.cs` (0.22.0); `CometSound.cs` section 7; `CometShow.cs`
   everyone already joined.
 - A client with LaunchPadBooster but without this mod logs an unknown message and drops it.
 - Leaving the world, by any route, drops the event, the show and the darker sky.
+- A show gives back its sounds, the camera's view distance and the sky the moment it ends (`CometShow.End`, 0.25.1).
+  Unity destroys the object only at the end of the frame, and a comet that comes down while the last one's cloud
+  stands has its show built before that: up to 0.25.0 it took the raised view distance for the game's own.
 - A dedicated server, or any machine with no camera or no graphics device, plays the timeline without
   drawing or sounding anything: the gas, the breaks and the suit damage still happen there.
 - Particle systems are seeded from the event, as is every other random choice in the show. Different frame

@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Reflection.Emit;
 using Assets.Scripts.Atmospherics;
 using Cysharp.Threading.Tasks;
+using Source = TerraformingReloaded.Comets.CometVoicesCheck.Source;
 
 /// <summary>
 /// Applies the mod's real patch set to the installed game's real Assembly-CSharp, outside the game.
@@ -937,6 +938,7 @@ internal static class Program
             Console.WriteLine("FAILED:  comet invoking player: " + e.Message);
             failures++;
         }
+        failures += CheckVoices();
         string reactions = TerraformingReloaded.Comets.CometReactions.Check();
         failures += Judge(reactions == null, "comet reactions: " + (reactions ?? "steam, burning, dry ice, toxic and ionised each as strong as their share, fuel burning only with an oxidiser"));
         try
@@ -954,6 +956,116 @@ internal static class Program
             failures++;
         }
         return failures;
+    }
+
+    /// <summary>
+    /// The sounds a show starts and has to end (0.25.1), by the rule's own check on a made-up pool, then wrong
+    /// rules the check must catch. That a show lets go of the camera and the sky before the next one is built is
+    /// read from its code: End gives everything back first and only then hands the object to Unity.
+    /// </summary>
+    private static int CheckVoices()
+    {
+        int failures = 0;
+        string voices = TerraformingReloaded.Comets.CometVoicesCheck.Check((plays, stop) => new Voices(plays, stop));
+        failures += Judge(voices == null, "comet sounds: " + (voices ?? "every sound a show started ends with it, the looping gust too, and a source the game uses again is left alone"));
+        var wrongVoices = new (string Name, Func<Func<Source, int, bool>, Action<Source, int>, Voices> Make)[]
+        {
+            ("a gust nobody keeps, as in 0.25.0", (plays, stop) => new GustForgotten(plays, stop)),
+            ("a source stopped whatever it plays by now, as in 0.25.0", (plays, stop) => new Voices((source, clips) => source.Clips != 0, stop)),
+            ("finished sounds never let go", (plays, stop) => new NeverLetsGo(plays, stop)),
+            ("one source held twice", (plays, stop) => new HeldTwice(plays, stop)),
+            ("one sound's end ending all", (plays, stop) => new EndsAll(plays, stop)),
+            ("sounds still held after the end", (plays, stop) => new HeldAfterEnd(plays, stop)),
+        };
+        foreach (var wrong in wrongVoices)
+        {
+            string caught = TerraformingReloaded.Comets.CometVoicesCheck.Check(wrong.Make);
+            failures += Judge(caught != null, "comet sounds check fails " + wrong.Name + (caught == null ? ": it passes" : ": " + caught));
+        }
+
+        Assembly comets = typeof(TerraformingReloaded.Comets.CometVoicesCheck).Assembly;
+        Type show = comets.GetType("TerraformingReloaded.Comets.CometShow", true);
+        List<string> end = CecilCallNames(show.GetMethod("End"));
+        int release = end.IndexOf("CometShow.Release");
+        int destroy = end.IndexOf("Object.Destroy");
+        failures += Judge(release >= 0 && destroy > release, "a comet show gives back its sounds, the camera and the sky before its object is destroyed: " + string.Join(", ", end));
+        List<string> give = CecilCallNames(show.GetMethod("Release", BindingFlags.Instance | BindingFlags.NonPublic));
+        failures += Judge(give.Contains("CometSound.Stop") && give.Contains("CometShow.RestoreCamera"), "what a comet show gives back is its sounds and the camera with the sky");
+        foreach (string way in new[] { "Play", "Update", "Step" })
+        {
+            List<string> calls = CecilCallNames(show.GetMethod(way, BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic));
+            failures += Judge(calls.Contains("CometShow.End") && !calls.Contains("Object.Destroy"), "a comet show that ends in " + way + " ends through End");
+        }
+        List<string> director = CecilCallNames(comets.GetType("TerraformingReloaded.Comets.CometDirector", true).GetMethod("EndShow", BindingFlags.Instance | BindingFlags.NonPublic));
+        failures += Judge(director.Contains("CometShow.End") && !director.Contains("Object.Destroy"), "a comet show called off or replaced ends through End");
+        return failures;
+    }
+
+    private class Voices : TerraformingReloaded.Comets.CometVoices<Source>
+    {
+        public Voices(Func<Source, int, bool> plays, Action<Source, int> stop) : base(plays, stop)
+        {
+        }
+    }
+
+    private sealed class GustForgotten : Voices
+    {
+        public GustForgotten(Func<Source, int, bool> plays, Action<Source, int> stop) : base(plays, stop)
+        {
+        }
+
+        public override Source Own(Source source, int clips) => clips == TerraformingReloaded.Comets.CometVoicesCheck.Gust ? source : base.Own(source, clips);
+    }
+
+    private sealed class NeverLetsGo : Voices
+    {
+        public NeverLetsGo(Func<Source, int, bool> plays, Action<Source, int> stop) : base(plays, stop)
+        {
+        }
+
+        public override void LetGoOfFinished()
+        {
+        }
+    }
+
+    private sealed class HeldTwice : Voices
+    {
+        public HeldTwice(Func<Source, int, bool> plays, Action<Source, int> stop) : base(plays, stop)
+        {
+        }
+
+        public override Source Own(Source source, int clips)
+        {
+            LetGoOfFinished();
+            if (source != null)
+            {
+                Held.Add(new Voice(source, clips));
+            }
+            return source;
+        }
+    }
+
+    private sealed class EndsAll : Voices
+    {
+        public EndsAll(Func<Source, int, bool> plays, Action<Source, int> stop) : base(plays, stop)
+        {
+        }
+
+        public override void End(Source source, int clips) => EndAll();
+    }
+
+    private sealed class HeldAfterEnd : Voices
+    {
+        public HeldAfterEnd(Func<Source, int, bool> plays, Action<Source, int> stop) : base(plays, stop)
+        {
+        }
+
+        public override void EndAll()
+        {
+            List<Voice> held = new List<Voice>(Held);
+            base.EndAll();
+            Held.AddRange(held);
+        }
     }
 
     /// <summary>

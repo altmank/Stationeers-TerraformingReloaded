@@ -207,7 +207,7 @@ namespace TerraformingReloaded.Comets
         {
             if (_show != null)
             {
-                Destroy(_show.gameObject);
+                _show.End();
             }
             _show = null;
         }

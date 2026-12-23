@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Assets.Scripts.Sound;
 using Assets.Scripts.Util;
 using Sound;
@@ -38,7 +37,8 @@ namespace TerraformingReloaded.Comets
         private readonly AudioSource _air;
         private readonly AudioSource _ground;
         private readonly float _loudness;
-        private readonly List<PooledAudioSource> _loops = new List<PooledAudioSource>();
+        /// <summary>Every game sound the show started, looping or not: the gust loops too.</summary>
+        private readonly CometVoices<PooledAudioSource> _voices = new CometVoices<PooledAudioSource>(StillPlays, StopClips);
         private PooledAudioSource _rush;
         private PooledAudioSource _storm;
         private PooledAudioSource _sheltered;
@@ -86,11 +86,11 @@ namespace TerraformingReloaded.Comets
             return source;
         }
 
-        private static PooledAudioSource PlayAt(int clips, Vector3 at, float volume)
+        private PooledAudioSource PlayAt(int clips, Vector3 at, float volume)
         {
             try
             {
-                return Singleton<AudioManager>.Instance?.PlayAudioClipsData(clips, at, volume);
+                return _voices.Own(Singleton<AudioManager>.Instance?.PlayAudioClipsData(clips, at, volume), clips);
             }
             catch (Exception e)
             {
@@ -98,6 +98,25 @@ namespace TerraformingReloaded.Comets
                 return null;
             }
         }
+
+        /// <summary>Whether a pooled source still plays the clips the show gave it, and not a sound the game has used it for since.</summary>
+        private static bool StillPlays(PooledAudioSource source, int clips) =>
+            source != null && source.IsPlaying && source.GameAudioSource?.CurrentClips != null && source.GameAudioSource.CurrentClips.NameHash == clips;
+
+        private static void StopClips(PooledAudioSource source, int clips)
+        {
+            try
+            {
+                source.Stop(clips);
+            }
+            catch (Exception e)
+            {
+                Log.Warn("[TR comet] a sound would not stop: " + e.Message);
+            }
+        }
+
+        /// <summary>Every frame: a source that has finished belongs to the game again.</summary>
+        public void LetGoOfFinished() => _voices.LetGoOfFinished();
 
         private static Vector3 Toward(Vector3 listener, Vector3 source, float metres)
         {
@@ -118,13 +137,9 @@ namespace TerraformingReloaded.Comets
             {
                 _rushStarted = true;
                 _rush = PlayAt(RocketFall, listener, 0.01f);
-                if (_rush != null)
-                {
-                    _loops.Add(_rush);
-                }
             }
             // A pooled source that has finished goes back to the pool for another sound to use.
-            if (_rush == null || !_rush.IsPlaying)
+            if (!_voices.Plays(_rush, RocketFall))
             {
                 _rush = null;
                 return;
@@ -135,12 +150,8 @@ namespace TerraformingReloaded.Comets
 
         public void EndRush()
         {
-            if (_rush != null)
-            {
-                _rush.Stop();
-                _loops.Remove(_rush);
-                _rush = null;
-            }
+            _voices.End(_rush, RocketFall);
+            _rush = null;
         }
 
         /// <summary>The game's large sonic boom as the comet comes through the sky.</summary>
@@ -218,44 +229,31 @@ namespace TerraformingReloaded.Comets
                 _stormStarted = true;
                 _storm = PlayAt(Storm, listener, 0.01f);
                 _sheltered = PlayAt(StormSheltered, listener, 0.01f);
-                if (_storm != null)
-                {
-                    _loops.Add(_storm);
-                }
-                if (_sheltered != null)
-                {
-                    _loops.Add(_sheltered);
-                }
             }
             float v = Mathf.Clamp01(level) * _loudness;
-            if (_storm != null && _storm.IsPlaying)
+            if (_voices.Plays(_storm, Storm))
             {
                 _storm.GameAudioSource.SetVolumeMultiplier(Storm, indoors ? 0f : v);
             }
-            if (_sheltered != null && _sheltered.IsPlaying)
+            if (_voices.Plays(_sheltered, StormSheltered))
             {
                 _sheltered.GameAudioSource.SetVolumeMultiplier(StormSheltered, indoors ? v : 0f);
             }
         }
 
+        /// <summary>Everything the show started and that still plays falls silent; what the game plays by now goes on.</summary>
         public void Stop()
         {
-            foreach (PooledAudioSource loop in _loops)
+            _voices.EndAll();
+            _rush = _storm = _sheltered = null;
+            // The show's own two sources go with its object, but only at the end of the frame.
+            foreach (AudioSource own in new[] { _air, _ground })
             {
-                try
+                if (own != null)
                 {
-                    if (loop != null && loop.IsPlaying)
-                    {
-                        loop.Stop();
-                    }
-                }
-                catch (Exception e)
-                {
-                    Log.Warn("[TR comet] a sound would not stop: " + e.Message);
+                    own.Stop();
                 }
             }
-            _loops.Clear();
-            _rush = _storm = _sheltered = null;
         }
     }
 }

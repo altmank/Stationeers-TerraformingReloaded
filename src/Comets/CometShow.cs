@@ -77,6 +77,7 @@ namespace TerraformingReloaded.Comets
         private float _flashView;
         private System.Random _random;
         private CometSound _sound;
+        private bool _released;
         private float _day;
 
         /// <summary>
@@ -194,7 +195,7 @@ namespace TerraformingReloaded.Comets
             }
             catch
             {
-                Destroy(root);
+                show.End();
                 throw;
             }
             Running = show;
@@ -905,7 +906,7 @@ namespace TerraformingReloaded.Comets
             catch (Exception e)
             {
                 Log.Error("[TR comet] stopped: " + e);
-                Destroy(gameObject);
+                End();
             }
         }
 
@@ -959,6 +960,7 @@ namespace TerraformingReloaded.Comets
             _lastTarget = target;
             float behind = target - _t;
             _t = Mathf.Abs(behind) > 1f ? target : _t + behind * Mathf.Clamp01(dt * 2f);
+            _sound?.LetGoOfFinished();
             if (_t < 0f)
             {
                 return;
@@ -1010,7 +1012,7 @@ namespace TerraformingReloaded.Comets
             });
             if (_t >= EndSeconds)
             {
-                Destroy(gameObject);
+                End();
             }
         }
 
@@ -1533,8 +1535,26 @@ namespace TerraformingReloaded.Comets
             }
         }
 
-        private void OnDestroy()
+        /// <summary>
+        /// Ends the show now. Unity destroys the object only at the end of the frame, and the next comet's show may
+        /// be built before that: it has to find the game's own camera and sky, not the ones this show raised.
+        /// </summary>
+        public void End()
         {
+            Release();
+            Destroy(gameObject);
+        }
+
+        private void OnDestroy() => Release();
+
+        /// <summary>Gives back the sounds, the camera and the sky, once: a second call must not undo what a later show has set.</summary>
+        private void Release()
+        {
+            if (_released)
+            {
+                return;
+            }
+            _released = true;
             _sound?.Stop();
             RestoreCamera();
             if (Running == this)
@@ -1543,8 +1563,8 @@ namespace TerraformingReloaded.Comets
             }
             if (_render)
             {
-                Log.Info(string.Format(CultureInfo.InvariantCulture, "[TR comet] frame time, ms mean / worst: approach {0}, first 10 s after impact {1}, after {2}; particle cap {3}",
-                    _approachFrames, _impactFrames, _afterFrames, MaxParticles));
+                Log.Info(string.Format(CultureInfo.InvariantCulture, "[TR comet] event {0} ended: frame time, ms mean / worst: approach {1}, first 10 s after impact {2}, after {3}; particle cap {4}",
+                    _event?.Sequence, _approachFrames, _impactFrames, _afterFrames, MaxParticles));
             }
         }
 
