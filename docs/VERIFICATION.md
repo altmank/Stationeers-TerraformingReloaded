@@ -410,3 +410,14 @@ removes what it created. It refuses to start if any of that already exists or th
   Vulcan runs report -275 K and +150 K, which in `S/Data/weather.xml` is `VulcanAshStorm` and
   nothing else (the world's other event, `VulcanSolarStorm`, is +500 and +100). Mars2 ships one
   event, so a fallback there can only pick `MarsDustStorm`.
+
+## On Linux
+
+`modsystem.json` says how LU's ModSystem builds, checks and packs the mod on Linux. What is not run there:
+
+- **`tools/PatchCheck`**, which applies all patches to the game's own code: it needs the .NET Framework of Windows. It is
+  compiled, and ModSystem's Harmony check reads the `[HarmonyPatch]` labels instead: does the method exist, with the
+  parameters the patch asks for. That the changed code still compiles is only seen on Windows (`build.ps1`).
+- **The route and cost part of `tools/ci/test_model.py`** (`--without-solver`): it needs numpy and scipy.
+- **`tools/Balance/test_fire.py`**, which needs game data dumped by a run, and everything under `tools/LiveCheck`,
+  `tools/Stage8` and `tools/LeakTest`, which needs the running game. LiveCheck is compiled.
