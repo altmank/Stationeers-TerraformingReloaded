@@ -2016,6 +2016,19 @@ internal static class Program
             new[] { typeof(string), typeof(System.Threading.CancellationToken) }, null);
         failures += Judge(save != null && save.GetParameters()[0].Name == "stationName" && save.ReturnType == typeof(UniTask<Assets.Scripts.Serialization.SaveResult>), "save over another station: the game's save over a folder is where the mod hooks it");
 
+        // The first save of a world just made is the game's new save, which makes the folder. The save over a folder
+        // makes none, so a world that has no folder yet cannot be taken for one saved over another station.
+        List<string> Body(string name)
+        {
+            Type machine = typeof(Assets.Scripts.Serialization.SaveHelper).GetMethods(BindingFlags.Static | BindingFlags.NonPublic).Single(m => m.Name == name)
+                .GetCustomAttribute<System.Runtime.CompilerServices.AsyncStateMachineAttribute>()?.StateMachineType;
+            return machine == null ? new List<string>() : CecilCallNames(machine.GetMethod("MoveNext", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public));
+        }
+        List<string> first = Body("DoNewSave");
+        List<string> over = Body("DoSave");
+        failures += Judge(first.Contains("SaveHelper.CreateSaveDirectory") && !first.Contains("SaveHelper.DoSave") && over.Contains("SaveHelper.Save") && !over.Contains("SaveHelper.CreateSaveDirectory"),
+            "save over another station: the first save of a new world makes its folder and never goes through the save over a folder");
+
         const string Old = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<TerraformingReloaded Version=\"1\"><MaxPressureKPa>100</MaxPressureKPa><GhgResponseScale>1</GhgResponseScale><SpaceDeletesGas>true</SpaceDeletesGas></TerraformingReloaded>";
         string folder = Path.Combine(Path.GetTempPath(), "tr-patchcheck-" + Guid.NewGuid().ToString("N"));
         string file = Path.Combine(folder, TerraformingReloaded.Patching.Sidecar.FileName);
@@ -2039,6 +2052,18 @@ internal static class Program
         try
         {
             Directory.CreateDirectory(folder);
+            // Two names that differ by case only: one folder on most systems, two where the file system tells them apart.
+            string upper = Path.Combine(folder, "Base");
+            string lower = Path.Combine(folder, "base");
+            Directory.CreateDirectory(upper);
+            failures += Judge(TerraformingReloaded.Patching.Sidecar.SameFolder(upper, upper + Path.DirectorySeparatorChar) && TerraformingReloaded.Patching.Sidecar.SameFolder(upper, lower),
+                "save over another station: a folder is its own by any spelling while there is only one, so a world never loses its settings to a name typed in other case");
+            Directory.CreateDirectory(lower);
+            bool two = Directory.GetDirectories(folder).Length == 2;
+            failures += Judge(TerraformingReloaded.Patching.Sidecar.SameFolder(upper, lower) == !two,
+                "save over another station: " + (two ? "two stations whose names differ by case only are two" : "this file system has one folder for both cases"));
+            failures += Judge(TerraformingReloaded.Patching.Sidecar.SameFolder(Path.Combine(folder, "gone", "Base"), Path.Combine(folder, "gone", "base")),
+                "save over another station: names that differ by case only, where nobody can look, count as one folder");
             File.WriteAllText(file, Old);
             TerraformingReloaded.Effective.NoCeiling();
             TerraformingReloaded.Effective.NoSpaceDeletion();

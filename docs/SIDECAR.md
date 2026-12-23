@@ -149,6 +149,8 @@ built, while on a load both do.
   game goes on playing from it, and a file from a later version is not written over.
   The values are taken when the save begins and written only once it has worked: a save that fails leaves the
   other world in that folder, and it keeps its own settings.
+  Two stations whose names differ by case only are two where the disk holds both (Linux). Where that cannot be
+  seen they count as the world's own folder, so its settings are never the ones replaced.
 - **Write, a game save**: prefix on `XmlSaveLoad.GetWorldData`, only when a total the file records has
   changed since it was last written: the lost-to-space total (gas was deleted, or `terraform reset
   confirm` set it back to 0) or the planet's fire heat (a fire, its fade, a reset). So the file's

@@ -1041,10 +1041,47 @@ namespace TerraformingReloaded.Patching
                 + ". What that station had is in " + ReplacedFileName + " beside it.");
         }
 
-        private static bool SameFolder(string one, string other)
+        /// <summary>
+        /// Whether two paths are one folder. Names that differ by case only are two folders only where the disk
+        /// holds both, which it can on Linux; when that cannot be seen they count as one, so the world being
+        /// saved keeps its own settings. Public for tools/PatchCheck.
+        /// </summary>
+        public static bool SameFolder(string one, string other)
         {
-            return !string.IsNullOrEmpty(one) && !string.IsNullOrEmpty(other)
-                && string.Equals(Path.GetFullPath(one).TrimEnd('/', '\\'), Path.GetFullPath(other).TrimEnd('/', '\\'), StringComparison.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(one) || string.IsNullOrEmpty(other))
+            {
+                return false;
+            }
+            one = Path.GetFullPath(one).TrimEnd('/', '\\');
+            other = Path.GetFullPath(other).TrimEnd('/', '\\');
+            return string.Equals(one, other, StringComparison.OrdinalIgnoreCase)
+                && (string.Equals(one, other, StringComparison.Ordinal) || !BothThere(one, other));
+        }
+
+        /// <summary>Whether the disk lists both of two names in one folder. False when it cannot be read.</summary>
+        private static bool BothThere(string one, string other)
+        {
+            try
+            {
+                string parent = Path.GetDirectoryName(one);
+                if (parent == null || !string.Equals(parent, Path.GetDirectoryName(other), StringComparison.Ordinal))
+                {
+                    return false;
+                }
+                bool first = false;
+                bool second = false;
+                foreach (string there in Directory.GetDirectories(parent))
+                {
+                    string name = Path.GetFileName(there);
+                    first |= string.Equals(name, Path.GetFileName(one), StringComparison.Ordinal);
+                    second |= string.Equals(name, Path.GetFileName(other), StringComparison.Ordinal);
+                }
+                return first && second;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
 
         private static void SaveOverFailed(string station, Exception e)
