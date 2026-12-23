@@ -1,8 +1,32 @@
 # Changelog
 
-## Unreleased
+## 0.25.2 (prototype)
 
-- Host tools start PowerShell 7 (the live-check and leak-test scripts need `pwsh`).
+Nothing in a save, a config or a chip needs changing. In multiplayer the host and every player need the same
+version, as with every update.
+
+- **Saving over another station no longer costs you your air.** If you typed `save` with the name of another
+  station, your world took over that station's settings, among them its pressure limit, which could throw away most
+  of your air at the next load. Your world now keeps its own settings there. Two of them are switched off in that
+  save, because the other station's older saves share the folder: the pressure limit, and the deleting of gas
+  released in space. Set them again with `terraform set` if you want them. What the other station had is kept beside
+  the save in `terraforming-reloaded.replaced.xml`. If the save fails, that station keeps its own settings.
+- **A custom planet size you write into the settings file by hand counts.** It is used for your next new world. Before,
+  it was put back to the old size without a word.
+- **Everyone sees a slow comet hit.** With the fall set longer than 75 seconds (`EntryWindowSeconds`; 50 is the
+  default), only the host saw and heard the impact, while things broke around the other players. The darker sky
+  afterwards and `terraform comet stop` work again too.
+- **Your only comet lands after you switch comets off and on.** Switched while it was falling, it hung in the air
+  until another comet was made. It now falls on from where it stopped.
+- For those who run the mod's own tests: the scripts need PowerShell 7 (`pwsh`), and the model tests also run
+  without it.
+
+## 0.25.1 (prototype)
+
+- **A comet's wind gust stops when its show ends.** It used to blow on for good. The other sounds of a comet stop too
+  when it is called off or when the next comet's show takes over, and a sound the game itself plays is left alone.
+- **A second comet starts from a clean sky.** One that comes down while the last one's cloud still stands now starts
+  from the game's own view distance and sky, and leaves them as it found them.
 
 ## 0.25.0 (prototype)
 

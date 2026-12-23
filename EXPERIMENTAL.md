@@ -23,9 +23,9 @@ and not finished. Turn them on with `terraform set CometsEnabled on`.
   dry.
 - **In orbit it is in the sky.** It crosses the sky like a moon. The Ground Telescope can track it and the
   Celestial Scanner names it.
-- **Bring it down from the ground.** A Medium or Large Satellite Dish pointed at the comet, with enough power,
-  holds a radio link with it. While it does, logic on the dish runs the comet's engines: **Throttle** (0 to 100)
-  and **Orientation**, a compass bearing (0 north, 90 east). Push the way opposite to the one the comet's point on
+- **Bring it down from the ground.** A Satellite Dish pointed at the comet, with enough power (180 W on the
+  comet, so a Small dish has to point within 5 degrees), holds a radio link with it. While it does, logic on the
+  dish runs the comet's engines: **Throttle** (0 to 100) and **Orientation**, a compass bearing (0 north, 90 east). Push the way opposite to the one the comet's point on
   the Map motherboard is sliding, and once the burn has slowed the comet enough (the dish's Progress reads 1) it is
   coming down: it starts down at the point under it then, the dish itself when the comet is overhead and the map's
   edge when it is on the horizon. Whatever the engines give after that throws it along the bearing, 50 metres for
