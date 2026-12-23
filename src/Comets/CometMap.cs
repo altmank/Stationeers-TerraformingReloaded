@@ -852,6 +852,13 @@ namespace TerraformingReloaded.Comets
         // ---- every frame -----------------------------------------------------------------------------
 
         /// <summary>
+        /// Whether a frame has nothing to do here. A comet brought down is off the map while it falls, and its
+        /// fall still has to go back on the clock after a load or once comets are on again (ClockRestored), so
+        /// an empty map alone is not enough. Public for tools/PatchCheck.
+        /// </summary>
+        public static bool NothingToStep(int comets, int falls) => comets == 0 && falls == 0;
+
+        /// <summary>
         /// Main thread, every frame, on every machine: a flight read from a save goes back on the clock
         /// once the game is running again, and a flight whose rule says it is over is settled where the
         /// rule put it. Every machine settles by the same rule at the same clock; the host also tells
@@ -880,8 +887,7 @@ namespace TerraformingReloaded.Comets
                 return;
             }
             RestoreRocketModes();
-            MapComet[] comets = _comets;
-            if (comets.Length == 0)
+            if (NothingToStep(_comets.Length, _landings.Length))
             {
                 return;
             }

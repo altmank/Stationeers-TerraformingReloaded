@@ -9,6 +9,7 @@ using Assets.Scripts;
 using Assets.Scripts.GridSystem;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Serialization;
+using Cysharp.Threading.Tasks;
 
 namespace TerraformingReloaded.Patching
 {
@@ -148,7 +149,8 @@ namespace TerraformingReloaded.Patching
     ///   read            prefix on PlanetaryAtmosphereSimulation.CreateGlobalAtmosphere;
     ///   write, new      postfix on SaveHelper.CreateSaveDirectory, the one place a folder is born;
     ///   write, loaded   inside the read prefix, when the folder exists but the file does not;
-    ///   write, changed  terraform set, and nothing else. A config edit never reaches a world.
+    ///   write, changed  terraform set, and nothing else. A config edit never reaches a world;
+    ///   write, over     prefix on SaveHelper.DoSave, when the world is saved over another station.
     ///
     /// New and loaded are told apart by the game's own flag, taken from World.Initialize, and never
     /// inferred from whether a name or a folder happens to be set: the console's own new-game paths
@@ -180,6 +182,9 @@ namespace TerraformingReloaded.Patching
         /// </summary>
         public const string SalvagedFileName = "terraforming-reloaded.broken.xml";
 
+        /// <summary>Where a station's own file is copied when another world is saved over that station.</summary>
+        public const string ReplacedFileName = "terraforming-reloaded.replaced.xml";
+
         // BCL only: tools/PatchCheck runs Patcher.Apply outside Unity, so no static field here may
         // reach game or Unity code.
         //
@@ -209,6 +214,9 @@ namespace TerraformingReloaded.Patching
         private static int _writeFaults;
         private static string _salvage;
         private static bool _newWorld;
+
+        /// <summary>The world being played was created in this session, not loaded, so a station name the game holds may not be its own.</summary>
+        private static bool _created;
 
         /// <summary>The gas lost to space the file holds, so a save that changed nothing writes nothing.</summary>
         private static double _recordedLoss;
@@ -339,6 +347,7 @@ namespace TerraformingReloaded.Patching
             _filePath = null;
             _fileVersion = 0;
             _salvage = null;
+            _created = false;
             TakeFromConfig();
 
             // A client is handed the host's planet state by Sync and owns no save folder, so it
@@ -361,6 +370,7 @@ namespace TerraformingReloaded.Patching
 
             if (_newWorld)
             {
+                _created = true;
                 // A new world is not a missing file. It takes the config in full, ceiling included,
                 // because those are the settings the player chose for the world they are creating
                 // and it has no history to damage, and the CreateSaveDirectory postfix records them
@@ -882,7 +892,208 @@ namespace TerraformingReloaded.Patching
             }
         }
 
+        // ---- SaveHelper.DoSave (prefix and postfix, an Extra so it fails soft) --------------------
+
+        /// <summary>
+        /// Another station's folder this world is being saved over, and the settings its file gets once the
+        /// save has worked. Null between the two hooks when there is nothing to replace.
+        /// </summary>
+        public sealed class SaveOver
+        {
+            internal string Station;
+            internal string Target;
+            internal SidecarFile Settings;
+            internal bool SwitchedOff;
+        }
+
+        /// <summary>
+        /// The world being played is about to be written over a station's main save. The console's
+        /// "save (name)" does that to any station by name, asks nothing, and creates no folder, so the
+        /// file in that folder would still be the other world's, and the next load would hand its
+        /// pressure ceiling to a world that never had one. The folder this world is played from is its
+        /// own and is left alone. Only the values are taken here, while the tick is held and they belong
+        /// to the world being written; the file waits for <see cref="SaveOverPostfix"/>, because a save
+        /// that fails leaves the other world there. Never throws: the save must not notice.
+        /// </summary>
+        public static void SaveOverPrefix(string stationName, out SaveOver __state)
+        {
+            __state = null;
+            try
+            {
+                if (_standDown != null || NetworkManager.IsClient || string.IsNullOrWhiteSpace(stationName))
+                {
+                    return;
+                }
+                string saves = StationSaveUtils.GetSavePathSavesSubDir().FullName;
+                string target = Path.Combine(saves, stationName);
+                // A loaded world whose own file could not be looked at has no _folder, and its file must
+                // not be replaced by the config. A world just created has no folder of its own, and the
+                // name the game holds can still be the last world's.
+                string station = XmlSaveLoad.Instance?.CurrentStationName;
+                if (SameFolder(target, _folder)
+                    || (!_created && !string.IsNullOrEmpty(station) && SameFolder(target, Path.Combine(saves, station))))
+                {
+                    return;
+                }
+                __state = Over(stationName, target);
+            }
+            catch (Exception e)
+            {
+                SaveOverFailed(stationName, e);
+            }
+        }
+
+        /// <summary>
+        /// The game's save runs on after the method has returned, so its answer is waited for: the other
+        /// station's file is replaced only when that says the save worked.
+        /// </summary>
+        public static void SaveOverPostfix(ref UniTask<SaveResult> __result, SaveOver __state)
+        {
+            if (__state != null)
+            {
+                __result = RecordOverWhenSaved(__result, __state);
+            }
+        }
+
+        /// <summary>
+        /// Hands on what the save answers, or throws, unchanged. The settings are written only after a
+        /// success, and nothing that stops them being written changes the answer. Public for tools/PatchCheck.
+        /// </summary>
+        public static async UniTask<SaveResult> RecordOverWhenSaved(UniTask<SaveResult> save, SaveOver over)
+        {
+            SaveResult result = await save;
+            if (result.Success)
+            {
+                try
+                {
+                    RecordOver(over);
+                }
+                catch (Exception e)
+                {
+                    SaveOverFailed(over.Station, e);
+                }
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// The values in force for another station's folder, with the two settings that delete gas off:
+        /// that folder can still hold the other world's older saves, and they share the one file. Nothing
+        /// is written. Public for tools/PatchCheck.
+        /// </summary>
+        public static SaveOver Over(string station, string target)
+        {
+            SidecarFile file = InForce(Space.LostMoles, PlanetCombustion.Heat);
+            bool deletes = file.MaxPressureKPa.HasValue || file.SpaceDeletesGas == true;
+            file.MaxPressureKPa = null;
+            file.SpaceDeletesGas = false;
+            return new SaveOver { Station = station, Target = target, Settings = file, SwitchedOff = deletes };
+        }
+
+        /// <summary>
+        /// Writes those values into the other station's folder. What the file held is copied aside first,
+        /// once, so a later save over the same station cannot replace the copy of the original. Nothing
+        /// about where this world is recorded changes, because the game goes on playing it from its own
+        /// station.
+        /// </summary>
+        private static void RecordOver(SaveOver over)
+        {
+            string target = over.Target;
+            string path = Path.Combine(target, FileName);
+            if (!Directory.Exists(target))
+            {
+                return;
+            }
+            if (File.Exists(path))
+            {
+                int version = 0;
+                try
+                {
+                    version = ReadVersion(path);
+                }
+                catch (Exception)
+                {
+                    // Not readable, so nothing a load could believe either; it is copied aside and replaced.
+                }
+                if (version > SchemaVersion)
+                {
+                    return;                 // never written over; a load of it leaves both settings off (Begin)
+                }
+                string aside = Path.Combine(target, ReplacedFileName);
+                try
+                {
+                    if (!File.Exists(aside))
+                    {
+                        File.Copy(path, aside);
+                    }
+                }
+                catch (Exception e)
+                {
+                    Log.Warn("A copy of the settings file in " + target + " could not be kept: " + e.Message + ". It is replaced anyway, so its pressure ceiling cannot reach the world saved over it.");
+                }
+            }
+            using (FileStream stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                Write(stream, over.Settings);
+            }
+            Log.Info("Per-world settings: this world was saved over another station, so " + path + " now holds this world's settings"
+                + (over.SwitchedOff ? ", except its pressure ceiling and the loss of gas to space, which are off there until terraform set turns them on" : "")
+                + ". What that station had is in " + ReplacedFileName + " beside it.");
+        }
+
+        private static bool SameFolder(string one, string other)
+        {
+            return !string.IsNullOrEmpty(one) && !string.IsNullOrEmpty(other)
+                && string.Equals(Path.GetFullPath(one).TrimEnd('/', '\\'), Path.GetFullPath(other).TrimEnd('/', '\\'), StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void SaveOverFailed(string station, Exception e)
+        {
+            Log.Warn("This world was saved over " + station + ", but the per-world settings file there could not be replaced (" + e.Message
+                + "), so that save may load with the settings of the world it replaced. Look at MaxPressureKPa and SpaceDeletesGas in " + FileName + " there before loading it: they can delete its air.");
+        }
+
         // ---- the file ----------------------------------------------------------------------------
+
+        /// <summary>The values in force as the file records them.</summary>
+        private static SidecarFile InForce(double loss, double fireHeat)
+        {
+            return new SidecarFile
+            {
+                Version = SchemaVersion,
+                MaxPressureKPa = Effective.MaxPressureKPa,
+                MaxExternalOffsetKelvin = Effective.MaxExternalOffsetKelvin,
+                ExternalHeatHalfLifeMinutes = Effective.ExternalHeatHalfLifeMinutes,
+                GhgResponseScale = Effective.GhgResponseScale,
+                DensityResponseScale = Effective.DensityResponseScale,
+                AirlessAlbedo = Effective.AirlessAlbedo,
+                DynamicSky = Effective.DynamicSky,
+                WeatherOnWeatherlessWorlds = Effective.WeatherOnWeatherlessWorlds,
+                StormsStopWhenStripped = Effective.StormsStopWhenStripped,
+                StrippedAtmosphereShare = Effective.StrippedAtmosphereShare,
+                StormsStopWhenAtmosphereIsMild = Effective.StormsStopWhenAtmosphereIsMild,
+                MildAtmosphereColdestKelvin = Effective.MildAtmosphereColdestKelvin,
+                MildAtmosphereHottestKelvin = Effective.MildAtmosphereHottestKelvin,
+                MildAtmosphereMinPressureKpa = Effective.MildAtmosphereMinPressureKpa,
+                MildAtmosphereMaxPressureKpa = Effective.MildAtmosphereMaxPressureKpa,
+                MildAtmosphereMaxToxinsKpa = Effective.MildAtmosphereMaxToxinsKpa,
+                MildAtmosphereStopsSolarStorms = Effective.MildAtmosphereStopsSolarStorms,
+                StormFloorKelvin = Effective.StormBounds.FloorKelvin,
+                StormCeilingKelvin = Effective.StormBounds.CeilingKelvin,
+                TraceGasGatheringEnabled = Effective.TraceGasGatheringEnabled,
+                TraceGasGathering = Effective.TraceGasGathering,
+                TraceGasLine = Effective.TraceGasLine,
+                SpaceDeletesGas = Effective.SpaceDeletesGas,
+                GasLostToSpaceMoles = loss,
+                RocketsBurnCompletely = Effective.RocketsBurnCompletely,
+                PlanetAirBurns = Effective.PlanetAirBurns,
+                PlanetHoldsBackWhileIgnitable = Effective.PlanetHoldsBackWhileIgnitable,
+                PlanetKeepsTraceGas = Effective.PlanetKeepsTraceGas,
+                CometsEnabled = Effective.CometsEnabled,
+                PlanetFireHeatJoules = fireHeat,
+                Celestial = CelestialEntries(Effective.Celestial),
+            };
+        }
 
         private static bool Save()
         {
@@ -899,41 +1110,7 @@ namespace TerraformingReloaded.Patching
                 }
                 double loss = Space.LostMoles;
                 double fireHeat = PlanetCombustion.Heat;
-                SidecarFile file = new SidecarFile
-                {
-                    Version = SchemaVersion,
-                    MaxPressureKPa = Effective.MaxPressureKPa,
-                    MaxExternalOffsetKelvin = Effective.MaxExternalOffsetKelvin,
-                    ExternalHeatHalfLifeMinutes = Effective.ExternalHeatHalfLifeMinutes,
-                    GhgResponseScale = Effective.GhgResponseScale,
-                    DensityResponseScale = Effective.DensityResponseScale,
-                    AirlessAlbedo = Effective.AirlessAlbedo,
-                    DynamicSky = Effective.DynamicSky,
-                    WeatherOnWeatherlessWorlds = Effective.WeatherOnWeatherlessWorlds,
-                    StormsStopWhenStripped = Effective.StormsStopWhenStripped,
-                    StrippedAtmosphereShare = Effective.StrippedAtmosphereShare,
-                    StormsStopWhenAtmosphereIsMild = Effective.StormsStopWhenAtmosphereIsMild,
-                    MildAtmosphereColdestKelvin = Effective.MildAtmosphereColdestKelvin,
-                    MildAtmosphereHottestKelvin = Effective.MildAtmosphereHottestKelvin,
-                    MildAtmosphereMinPressureKpa = Effective.MildAtmosphereMinPressureKpa,
-                    MildAtmosphereMaxPressureKpa = Effective.MildAtmosphereMaxPressureKpa,
-                    MildAtmosphereMaxToxinsKpa = Effective.MildAtmosphereMaxToxinsKpa,
-                    MildAtmosphereStopsSolarStorms = Effective.MildAtmosphereStopsSolarStorms,
-                    StormFloorKelvin = Effective.StormBounds.FloorKelvin,
-                    StormCeilingKelvin = Effective.StormBounds.CeilingKelvin,
-                    TraceGasGatheringEnabled = Effective.TraceGasGatheringEnabled,
-                    TraceGasGathering = Effective.TraceGasGathering,
-                    TraceGasLine = Effective.TraceGasLine,
-                    SpaceDeletesGas = Effective.SpaceDeletesGas,
-                    GasLostToSpaceMoles = loss,
-                    RocketsBurnCompletely = Effective.RocketsBurnCompletely,
-                    PlanetAirBurns = Effective.PlanetAirBurns,
-                    PlanetHoldsBackWhileIgnitable = Effective.PlanetHoldsBackWhileIgnitable,
-                    PlanetKeepsTraceGas = Effective.PlanetKeepsTraceGas,
-                    CometsEnabled = Effective.CometsEnabled,
-                    PlanetFireHeatJoules = fireHeat,
-                    Celestial = CelestialEntries(Effective.Celestial),
-                };
+                SidecarFile file = InForce(loss, fireHeat);
                 string path = Path.Combine(folder, FileName);
                 Salvage(path);
                 // Straight over the file: no temp file, no rename, no delete, so a failure part way

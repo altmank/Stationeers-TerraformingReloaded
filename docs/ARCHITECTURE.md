@@ -51,6 +51,7 @@ required set stands down, so a planet already terraformed keeps its temperature:
 | `WeatherManager.CanScheduleWeatherEvent` prefix | Answers the scheduler's own predicate false when every event this world ships is suppressed, so the pick is never evaluated (STORMS.md) |
 | `World.Initialize` prefix + finalizer | Is this a new world or a loaded one? Taken from the game rather than inferred, and live only for that call, so it cannot leak into a later world start |
 | `SaveHelper.CreateSaveDirectory` postfix | Write a new world's settings file. Refuses when no world is in play, because the workshop importer calls it from the main menu |
+| `SaveHelper.DoSave` prefix + postfix | The console's `save <name>` over another station: once the save has worked, replace that station's settings file, so its pressure ceiling does not reach this world (SIDECAR.md) |
 | PAS `Clear` postfix | Leaving a world: back to the config, ceiling off, so the new-world screen does not read the last world played |
 | `GlobalGasMix.GetGlobalGasMixTemperature(data, angle, percent)` postfix, `PAS.CacheTemperatureCurveOffsets` postfix | Temperature response and its readout (TEMPERATURE.md). Refused if the formula no longer calls the four part getters, or the one-argument overload no longer calls this one |
 | `GlobalGasMix.Create` postfix, with a prefix and finalizer on PAS `CreateGlobalAtmosphere` and `RegenerateGlobalFromData` | Planet size, applied only while the game builds the planet being played (D16) |

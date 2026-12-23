@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Reflection.Emit;
 using Assets.Scripts.Atmospherics;
+using Cysharp.Threading.Tasks;
 
 /// <summary>
 /// Applies the mod's real patch set to the installed game's real Assembly-CSharp, outside the game.
@@ -261,6 +262,8 @@ internal static class Program
         failures += CheckCometSky();
         failures += CheckSafePoint();
         failures += CheckDeorbit();
+        failures += CheckSizeConfig();
+        failures += CheckSaveOver();
 
         Console.WriteLine(failures == 0 ? "OK" : failures + " problem(s)");
         return failures == 0 ? 0 : 1;
@@ -943,6 +946,9 @@ internal static class Program
         int failures = 0;
         string save = TerraformingReloaded.Comets.CometMap.CheckSave();
         failures += Judge(save == null, "comet map save: " + (save ?? "comets waiting, in flight and stranded read back from the save to the last bit, a flight stands where it was saved whenever its load puts it back on the clock, every node a comet refers to moves to the id the load gives it, and a comet falling at the save lands at the same clock time after its load"));
+        failures += Judge(!TerraformingReloaded.Comets.CometMap.NothingToStep(0, 1) && !TerraformingReloaded.Comets.CometMap.NothingToStep(1, 0)
+            && !TerraformingReloaded.Comets.CometMap.NothingToStep(1, 1) && TerraformingReloaded.Comets.CometMap.NothingToStep(0, 0),
+            "the only comet, falling and so off the map, is still stepped, so its fall goes back on the clock when comets are switched on again");
         var parts = new (string Name, Action<HarmonyLib.Harmony> Apply)[]
         {
             ("comet map save", TerraformingReloaded.Comets.CometMapPatches.ApplySave),
@@ -1416,6 +1422,8 @@ internal static class Program
             ("an ice comet whose every gas arrives whole", new WholeArrival()),
             ("a mineral comet that takes all its air from the first gas", new FirstGasMineral()),
             ("a mineral comet that takes the same moles of every gas", new EvenMineral()),
+            ("an impact event thrown away when it starts more than a minute ahead", new MinuteAheadEvent()),
+            ("an impact event kept however far ahead it starts", new EveryEvent()),
         };
         foreach (var wrong in wrongRules)
         {
@@ -1801,6 +1809,17 @@ internal static class Program
         }
     }
 
+    /// <summary>What the director did before: every fall longer than 75 s lost its event, so joined players saw no impact.</summary>
+    private sealed class MinuteAheadEvent : TerraformingReloaded.Comets.CelestialRules
+    {
+        public override bool EventTooEarly(double now, double startClock) => now < startClock - 60.0;
+    }
+
+    private sealed class EveryEvent : TerraformingReloaded.Comets.CelestialRules
+    {
+        public override bool EventTooEarly(double now, double startClock) => false;
+    }
+
     private sealed class SizelessDisc : TerraformingReloaded.Comets.CelestialRules
     {
         public override double DiscRadiusAt(double settingMetres, double curvature, double standardMultiplier, double planetSize, TerraformingReloaded.Comets.CelestialTuning zones) => DiscRadius(settingMetres, curvature);
@@ -1935,6 +1954,156 @@ internal static class Program
             refused = e.Message.Contains("rocket actions False");
         }
         failures += Judge(refused && !TerraformingReloaded.Comets.CometLand.Installed, "comet deorbit is refused while the rocket actions are off, as they are outside Unity");
+        return failures;
+    }
+
+    /// <summary>
+    /// The planet size as the mod reads it from a config file at a start, through its own config binding: the
+    /// size a player wrote in the file beside Custom counts, and a preset keeps the size typed for Custom.
+    /// </summary>
+    private static int CheckSizeConfig()
+    {
+        int failures = 0;
+        var cases = new (string What, string Preset, string Custom, string Typed, double Size, double Shown, double Kept)[]
+        {
+            ("a custom size changed by hand in the file is the size in force", "Custom", "0.02", "0.05", 0.02, 0.02, 0.02),
+            ("a custom size left alone stays", "Custom", "0.05", "0.05", 0.05, 0.05, 0.05),
+            ("a file from before the kept size carries its custom size over", "Custom", "0.03", null, 0.03, 0.03, 0.03),
+            ("a preset is in force and shown, and the size typed for Custom is kept", "Long", "0.25", "0.03", 0.25, 0.25, 0.03),
+        };
+        double before = TerraformingReloaded.Settings.PlanetSize;
+        foreach (var one in cases)
+        {
+            string file = Path.Combine(Path.GetTempPath(), "tr-patchcheck-" + Guid.NewGuid().ToString("N") + ".cfg");
+            try
+            {
+                File.WriteAllText(file, "[Pace]\n\nPlanetSize = " + one.Preset + "\n\nCustomPlanetSize = " + one.Custom + "\n"
+                    + (one.Typed == null ? "" : "\nCustomPlanetSizeTyped = " + one.Typed + "\n"));
+                var config = new BepInEx.Configuration.ConfigFile(file, false);
+                // The plugin as the game holds it, without its start: only the config binding runs.
+                object plugin = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(TerraformingReloaded.Plugin));
+                typeof(BepInEx.BaseUnityPlugin).GetField("<Config>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(plugin, config);
+                typeof(TerraformingReloaded.Plugin).GetMethod("BindConfig", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(plugin, null);
+                config.TryGetEntry("Pace", "CustomPlanetSize", out BepInEx.Configuration.ConfigEntry<double> shown);
+                config.TryGetEntry("Pace", "CustomPlanetSizeTyped", out BepInEx.Configuration.ConfigEntry<double> kept);
+                double size = TerraformingReloaded.Settings.PlanetSize;
+                failures += Judge(size == one.Size && shown.Value == one.Shown && kept.Value == one.Kept,
+                    string.Format(CultureInfo.InvariantCulture, "planet size from the config file: {0} (in force {1}, shown {2}, kept for Custom {3})", one.What, size, shown.Value, kept.Value));
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine("FAILED:  planet size from the config file: " + one.What + ": " + (e.InnerException ?? e));
+                failures++;
+            }
+            finally
+            {
+                File.Delete(file);
+            }
+        }
+        TerraformingReloaded.Settings.PlanetSize = before;
+        return failures;
+    }
+
+    /// <summary>
+    /// The world being played saved over another station (the console's "save (name)"): the settings file in
+    /// that station's folder has to stop being the other world's, above all its pressure ceiling. The game's
+    /// save itself needs the game; here the folder is a made-up one and the mod's part of it is run on it.
+    /// </summary>
+    private static int CheckSaveOver()
+    {
+        int failures = 0;
+        MethodInfo save = typeof(Assets.Scripts.Serialization.SaveHelper).GetMethod("DoSave", BindingFlags.Static | BindingFlags.NonPublic, null,
+            new[] { typeof(string), typeof(System.Threading.CancellationToken) }, null);
+        failures += Judge(save != null && save.GetParameters()[0].Name == "stationName" && save.ReturnType == typeof(UniTask<Assets.Scripts.Serialization.SaveResult>), "save over another station: the game's save over a folder is where the mod hooks it");
+
+        const string Old = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<TerraformingReloaded Version=\"1\"><MaxPressureKPa>100</MaxPressureKPa><GhgResponseScale>1</GhgResponseScale><SpaceDeletesGas>true</SpaceDeletesGas></TerraformingReloaded>";
+        string folder = Path.Combine(Path.GetTempPath(), "tr-patchcheck-" + Guid.NewGuid().ToString("N"));
+        string file = Path.Combine(folder, TerraformingReloaded.Patching.Sidecar.FileName);
+        string aside = Path.Combine(folder, TerraformingReloaded.Patching.Sidecar.ReplacedFileName);
+        var serializer = new System.Xml.Serialization.XmlSerializer(typeof(TerraformingReloaded.Patching.SidecarFile));
+        TerraformingReloaded.Patching.SidecarFile Read()
+        {
+            using (FileStream stream = File.OpenRead(file))
+            {
+                return (TerraformingReloaded.Patching.SidecarFile)serializer.Deserialize(stream);
+            }
+        }
+        // The mod's part around one save of the game's, whose answer is given.
+        UniTask<Assets.Scripts.Serialization.SaveResult> Around(UniTask<Assets.Scripts.Serialization.SaveResult> game)
+        {
+            TerraformingReloaded.Patching.Sidecar.SaveOverPostfix(ref game, TerraformingReloaded.Patching.Sidecar.Over("B", folder));
+            return game;
+        }
+        void Saved() => Around(UniTask.FromResult(Assets.Scripts.Serialization.SaveResult.Succeed)).GetAwaiter().GetResult();
+        double scale = TerraformingReloaded.Effective.GhgResponseScale;
+        try
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(file, Old);
+            TerraformingReloaded.Effective.NoCeiling();
+            TerraformingReloaded.Effective.NoSpaceDeletion();
+            TerraformingReloaded.Effective.GhgResponseScale = 2.5;
+
+            // A save that does not work leaves the other world there, so its settings have to stay too.
+            bool Untouched() => File.ReadAllText(file) == Old && !File.Exists(aside);
+            var answer = Around(UniTask.FromResult(Assets.Scripts.Serialization.SaveResult.Fail("no main save"))).GetAwaiter().GetResult();
+            failures += Judge(Untouched() && !answer.Success && answer.Message == "no main save",
+                "save over another station: a save that fails leaves that station its own settings, and its answer is handed on");
+            bool thrown = false;
+            try
+            {
+                Around(UniTask.FromException<Assets.Scripts.Serialization.SaveResult>(new IOException("disk full"))).GetAwaiter().GetResult();
+            }
+            catch (IOException)
+            {
+                thrown = true;
+            }
+            failures += Judge(Untouched() && thrown, "save over another station: a save that breaks off leaves that station its own settings, and its error is handed on");
+            var running = new UniTaskCompletionSource<Assets.Scripts.Serialization.SaveResult>();
+            UniTask<Assets.Scripts.Serialization.SaveResult> pending = Around(running.Task);
+            bool early = !Untouched();
+            // The world plays on while the save is written; the file gets what was in force when it began.
+            TerraformingReloaded.Effective.GhgResponseScale = 3.5;
+            running.TrySetResult(Assets.Scripts.Serialization.SaveResult.Succeed);
+            failures += Judge(!early && pending.GetAwaiter().GetResult().Success && Read().GhgResponseScale == 2.5,
+                "save over another station: that station's settings are replaced only when the save is done, with those the save began with");
+            TerraformingReloaded.Effective.GhgResponseScale = 2.5;
+            File.Delete(aside);
+            File.WriteAllText(file, Old);
+
+            Saved();
+            TerraformingReloaded.Patching.SidecarFile read = Read();
+            failures += Judge(read.MaxPressureKPa == null && read.SpaceDeletesGas == false,
+                "save over another station: a world with no pressure ceiling does not get the other station's, nor its loss of gas to space");
+            failures += Judge(read.GhgResponseScale == 2.5, "save over another station: the save there keeps the settings it was played with");
+            failures += Judge(File.Exists(aside) && File.ReadAllText(aside) == Old, "save over another station: the other station's settings are kept in a copy");
+
+            TerraformingReloaded.Effective.CeilingByConsoleCommand(50.0);
+            Saved();
+            failures += Judge(Read().MaxPressureKPa == null, "save over another station: a ceiling of the world being played is not put on the older saves there");
+            failures += Judge(File.Exists(aside) && File.ReadAllText(aside) == Old, "save over another station: a second save does not replace that copy");
+            failures += Judge(TerraformingReloaded.Effective.MaxPressureKPa == 50.0 && TerraformingReloaded.Patching.Sidecar.FilePath == null,
+                "save over another station: the world being played keeps its own ceiling and its own place");
+
+            string later = Old.Replace("Version=\"1\"", "Version=\"99\"");
+            File.WriteAllText(file, later);
+            Saved();
+            failures += Judge(File.ReadAllText(file) == later, "save over another station: a file from a later version of the mod is not written over");
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("FAILED:  save over another station: " + e);
+            failures++;
+        }
+        finally
+        {
+            TerraformingReloaded.Effective.NoCeiling();
+            TerraformingReloaded.Effective.GhgResponseScale = scale;
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, true);
+            }
+        }
         return failures;
     }
 

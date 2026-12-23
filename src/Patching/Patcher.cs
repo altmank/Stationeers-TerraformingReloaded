@@ -303,6 +303,16 @@ namespace TerraformingReloaded.Patching
                 harmony.Patch(Need(folder), postfix: Body(typeof(Sidecar), nameof(Sidecar.SaveDirectoryPostfix)));
             });
 
+            // The console's "save (name)" writes the world being played over another station's save, and
+            // that station's settings file must not go on to rule it. It is replaced once the save has worked.
+            Extra(report, "per-world settings on a save over another station", () =>
+            {
+                MethodInfo save = AccessTools.DeclaredMethod(typeof(Assets.Scripts.Serialization.SaveHelper), "DoSave",
+                    new[] { typeof(string), typeof(System.Threading.CancellationToken) });
+                harmony.Patch(Need(save), prefix: Body(typeof(Sidecar), nameof(Sidecar.SaveOverPrefix)),
+                    postfix: Body(typeof(Sidecar), nameof(Sidecar.SaveOverPostfix)));
+            });
+
             // Whether a world is being created or loaded, taken from the game rather than guessed
             // at. An extra, and safe as one: without it every world start reads as a load, so a
             // world being created takes the missing-file rule and its ceiling is off, which is the

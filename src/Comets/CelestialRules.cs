@@ -393,6 +393,19 @@ namespace TerraformingReloaded.Comets
         }
 
         /// <summary>
+        /// How long before its first sight an impact event can rightly be here, in seconds: a comet brought down
+        /// by rocket has its event made at the burn, so the longest fall the settings allow, less the show's
+        /// approach, and a minute over for a client's clock that is behind.
+        /// </summary>
+        public static readonly double LongestEventWait = CelestialSettings.EntryWindowSeconds.Range.Max - CometEvent.ApproachSeconds + 60.0;
+
+        /// <summary>
+        /// Whether an impact event starts too far ahead of the clock to be one of this world's now: the host lets
+        /// go of such an event and a client does not take one.
+        /// </summary>
+        public virtual bool EventTooEarly(double now, double startClock) => now < startClock - LongestEventWait;
+
+        /// <summary>
         /// The moles of fuel a deorbit burn spends to move where a comet lands by <paramref name="metres"/>:
         /// the Δv that is, at <paramref name="metresPerDeltaV"/> metres for each metre a second, burnt by the
         /// rocket equation from the comet's mass with all its fuel aboard, and never more than the engines can
@@ -1111,6 +1124,24 @@ namespace TerraformingReloaded.Comets
                 || noneGained != 0.0 || none[0] != 1000.0 || before[0] != 1000.0)
             {
                 return "a Burn does not take its fuel two to one from the comet's own methane and oxygen, leave every other gas, and credit exactly the moles that left";
+            }
+
+            // ---- the impact event, made at the burn ----
+            Range fall = CelestialSettings.EntryWindowSeconds.Range;
+            foreach (double seconds in new[] { fall.Min, CelestialSettings.EntryWindowSeconds.Default, 75.0, 76.0, 120.0, fall.Max })
+            {
+                // On the host at once, and on a client whose clock is a few seconds behind the host's.
+                foreach (double behind in new[] { 0.0, 5.0 })
+                {
+                    if (rules.EventTooEarly(1000.0 - behind, 1000.0 + seconds - CometEvent.ApproachSeconds))
+                    {
+                        return string.Format(c, "the impact event of a {0:0} s fall, made at the burn, is thrown away as too early {1:0} s behind the host's clock", seconds, behind);
+                    }
+                }
+            }
+            if (!rules.EventTooEarly(1000.0, 1000.0 + 2.0 * fall.Max))
+            {
+                return "an impact event further ahead than any fall lasts is kept";
             }
             return null;
         }

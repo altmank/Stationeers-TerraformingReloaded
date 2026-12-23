@@ -222,6 +222,12 @@ namespace TerraformingReloaded
             typed = Bind("Pace", "CustomPlanetSizeTyped", custom.Value,
                 "The share typed for Custom, kept while a preset is shown in Custom planet size.",
                 _ => applySize(), new AcceptableValueRange<double>(0.0001, 10.0), visible: false);
+            // With Custom chosen the two differ at a start only when the file was changed by hand, and the
+            // size the player sees there is the one that counts. With a preset chosen it is the preset's.
+            if (preset.Value == PlanetSizePreset.Custom && typed.Value != custom.Value)
+            {
+                typed.Value = custom.Value;
+            }
             dimCustom = Dimmer(custom);
             applySize();
 
