@@ -33,9 +33,8 @@ The project is held to these.
    mismatch, patches nothing and says why. Version checks are advisory, never a refusal.
 7. **A clean way out.** A player can return a save to stock. Removing the mod alone does not do
    that (the game saves the planet itself), so `terraform reset confirm` exists and is tested.
-8. **Public repository hygiene.** No decompiled game code, no game data files, no personal identity;
-   commits as `altmank <altmank@users.noreply.github.com>`. Player docs describe the finished
-   product, not where things stand today.
+8. **Public repository hygiene.** No decompiled game code, no game data files, no personal identity,
+   in the files or in the commits. Player docs describe the finished product, not where things stand today.
 9. **Alpha honesty.** The Workshop description leads with what has and has not been tested.
 10. **Nothing assumed away.** A game mechanic is modelled from the game's code and checked live, or it
     is in ASSUMPTIONS.md with its justification and how to settle it. Stated after a simulator that
