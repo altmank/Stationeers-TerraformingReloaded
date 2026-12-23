@@ -9,6 +9,7 @@ using Assets.Scripts;
 using Assets.Scripts.GridSystem;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Serialization;
+using Cysharp.Threading.Tasks;
 
 namespace TerraformingReloaded.Patching
 {
@@ -891,17 +892,32 @@ namespace TerraformingReloaded.Patching
             }
         }
 
-        // ---- SaveHelper.DoSave (prefix, an Extra so it fails soft) --------------------------------
+        // ---- SaveHelper.DoSave (prefix and postfix, an Extra so it fails soft) --------------------
+
+        /// <summary>
+        /// Another station's folder this world is being saved over, and the settings its file gets once the
+        /// save has worked. Null between the two hooks when there is nothing to replace.
+        /// </summary>
+        public sealed class SaveOver
+        {
+            internal string Station;
+            internal string Target;
+            internal SidecarFile Settings;
+            internal bool SwitchedOff;
+        }
 
         /// <summary>
         /// The world being played is about to be written over a station's main save. The console's
         /// "save (name)" does that to any station by name, asks nothing, and creates no folder, so the
         /// file in that folder would still be the other world's, and the next load would hand its
         /// pressure ceiling to a world that never had one. The folder this world is played from is its
-        /// own and is left alone. Never throws: the save must not notice.
+        /// own and is left alone. Only the values are taken here, while the tick is held and they belong
+        /// to the world being written; the file waits for <see cref="SaveOverPostfix"/>, because a save
+        /// that fails leaves the other world there. Never throws: the save must not notice.
         /// </summary>
-        public static void SaveOverPrefix(string stationName)
+        public static void SaveOverPrefix(string stationName, out SaveOver __state)
         {
+            __state = null;
             try
             {
                 if (_standDown != null || NetworkManager.IsClient || string.IsNullOrWhiteSpace(stationName))
@@ -919,7 +935,7 @@ namespace TerraformingReloaded.Patching
                 {
                     return;
                 }
-                RecordOver(target);
+                __state = Over(stationName, target);
             }
             catch (Exception e)
             {
@@ -928,17 +944,63 @@ namespace TerraformingReloaded.Patching
         }
 
         /// <summary>
-        /// Writes the values in force into another station's folder, whose main save is about to hold the
-        /// world being played, with the two settings that delete gas off: that folder can still hold the
-        /// other world's older saves, and they share the one file. What the file held is copied aside
-        /// first, once, so a later save over the same station cannot replace the copy of the original.
-        /// Nothing about where this world is recorded changes, because the game goes on playing it from
-        /// its own station. Public for tools/PatchCheck.
+        /// The game's save runs on after the method has returned, so its answer is waited for: the other
+        /// station's file is replaced only when that says the save worked.
         /// </summary>
-        public static void RecordOver(string target)
+        public static void SaveOverPostfix(ref UniTask<SaveResult> __result, SaveOver __state)
         {
+            if (__state != null)
+            {
+                __result = RecordOverWhenSaved(__result, __state);
+            }
+        }
+
+        /// <summary>
+        /// Hands on what the save answers, or throws, unchanged. The settings are written only after a
+        /// success, and nothing that stops them being written changes the answer. Public for tools/PatchCheck.
+        /// </summary>
+        public static async UniTask<SaveResult> RecordOverWhenSaved(UniTask<SaveResult> save, SaveOver over)
+        {
+            SaveResult result = await save;
+            if (result.Success)
+            {
+                try
+                {
+                    RecordOver(over);
+                }
+                catch (Exception e)
+                {
+                    SaveOverFailed(over.Station, e);
+                }
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// The values in force for another station's folder, with the two settings that delete gas off:
+        /// that folder can still hold the other world's older saves, and they share the one file. Nothing
+        /// is written. Public for tools/PatchCheck.
+        /// </summary>
+        public static SaveOver Over(string station, string target)
+        {
+            SidecarFile file = InForce(Space.LostMoles, PlanetCombustion.Heat);
+            bool deletes = file.MaxPressureKPa.HasValue || file.SpaceDeletesGas == true;
+            file.MaxPressureKPa = null;
+            file.SpaceDeletesGas = false;
+            return new SaveOver { Station = station, Target = target, Settings = file, SwitchedOff = deletes };
+        }
+
+        /// <summary>
+        /// Writes those values into the other station's folder. What the file held is copied aside first,
+        /// once, so a later save over the same station cannot replace the copy of the original. Nothing
+        /// about where this world is recorded changes, because the game goes on playing it from its own
+        /// station.
+        /// </summary>
+        private static void RecordOver(SaveOver over)
+        {
+            string target = over.Target;
             string path = Path.Combine(target, FileName);
-            if (_standDown != null || !Directory.Exists(target))
+            if (!Directory.Exists(target))
             {
                 return;
             }
@@ -970,16 +1032,12 @@ namespace TerraformingReloaded.Patching
                     Log.Warn("A copy of the settings file in " + target + " could not be kept: " + e.Message + ". It is replaced anyway, so its pressure ceiling cannot reach the world saved over it.");
                 }
             }
-            SidecarFile file = InForce(Space.LostMoles, PlanetCombustion.Heat);
-            bool deletes = file.MaxPressureKPa.HasValue || file.SpaceDeletesGas == true;
-            file.MaxPressureKPa = null;
-            file.SpaceDeletesGas = false;
             using (FileStream stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
             {
-                Write(stream, file);
+                Write(stream, over.Settings);
             }
-            Log.Info("Per-world settings: this world is being saved over another station, so " + path + " now holds this world's settings"
-                + (deletes ? ", except its pressure ceiling and the loss of gas to space, which are off there until terraform set turns them on" : "")
+            Log.Info("Per-world settings: this world was saved over another station, so " + path + " now holds this world's settings"
+                + (over.SwitchedOff ? ", except its pressure ceiling and the loss of gas to space, which are off there until terraform set turns them on" : "")
                 + ". What that station had is in " + ReplacedFileName + " beside it.");
         }
 

@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Reflection.Emit;
 using Assets.Scripts.Atmospherics;
+using Cysharp.Threading.Tasks;
 
 /// <summary>
 /// Applies the mod's real patch set to the installed game's real Assembly-CSharp, outside the game.
@@ -2013,7 +2014,7 @@ internal static class Program
         int failures = 0;
         MethodInfo save = typeof(Assets.Scripts.Serialization.SaveHelper).GetMethod("DoSave", BindingFlags.Static | BindingFlags.NonPublic, null,
             new[] { typeof(string), typeof(System.Threading.CancellationToken) }, null);
-        failures += Judge(save != null && save.GetParameters()[0].Name == "stationName", "save over another station: the game's save over a folder is where the mod hooks it");
+        failures += Judge(save != null && save.GetParameters()[0].Name == "stationName" && save.ReturnType == typeof(UniTask<Assets.Scripts.Serialization.SaveResult>), "save over another station: the game's save over a folder is where the mod hooks it");
 
         const string Old = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<TerraformingReloaded Version=\"1\"><MaxPressureKPa>100</MaxPressureKPa><GhgResponseScale>1</GhgResponseScale><SpaceDeletesGas>true</SpaceDeletesGas></TerraformingReloaded>";
         string folder = Path.Combine(Path.GetTempPath(), "tr-patchcheck-" + Guid.NewGuid().ToString("N"));
@@ -2027,6 +2028,13 @@ internal static class Program
                 return (TerraformingReloaded.Patching.SidecarFile)serializer.Deserialize(stream);
             }
         }
+        // The mod's part around one save of the game's, whose answer is given.
+        UniTask<Assets.Scripts.Serialization.SaveResult> Around(UniTask<Assets.Scripts.Serialization.SaveResult> game)
+        {
+            TerraformingReloaded.Patching.Sidecar.SaveOverPostfix(ref game, TerraformingReloaded.Patching.Sidecar.Over("B", folder));
+            return game;
+        }
+        void Saved() => Around(UniTask.FromResult(Assets.Scripts.Serialization.SaveResult.Succeed)).GetAwaiter().GetResult();
         double scale = TerraformingReloaded.Effective.GhgResponseScale;
         try
         {
@@ -2035,7 +2043,35 @@ internal static class Program
             TerraformingReloaded.Effective.NoCeiling();
             TerraformingReloaded.Effective.NoSpaceDeletion();
             TerraformingReloaded.Effective.GhgResponseScale = 2.5;
-            TerraformingReloaded.Patching.Sidecar.RecordOver(folder);
+
+            // A save that does not work leaves the other world there, so its settings have to stay too.
+            bool Untouched() => File.ReadAllText(file) == Old && !File.Exists(aside);
+            var answer = Around(UniTask.FromResult(Assets.Scripts.Serialization.SaveResult.Fail("no main save"))).GetAwaiter().GetResult();
+            failures += Judge(Untouched() && !answer.Success && answer.Message == "no main save",
+                "save over another station: a save that fails leaves that station its own settings, and its answer is handed on");
+            bool thrown = false;
+            try
+            {
+                Around(UniTask.FromException<Assets.Scripts.Serialization.SaveResult>(new IOException("disk full"))).GetAwaiter().GetResult();
+            }
+            catch (IOException)
+            {
+                thrown = true;
+            }
+            failures += Judge(Untouched() && thrown, "save over another station: a save that breaks off leaves that station its own settings, and its error is handed on");
+            var running = new UniTaskCompletionSource<Assets.Scripts.Serialization.SaveResult>();
+            UniTask<Assets.Scripts.Serialization.SaveResult> pending = Around(running.Task);
+            bool early = !Untouched();
+            // The world plays on while the save is written; the file gets what was in force when it began.
+            TerraformingReloaded.Effective.GhgResponseScale = 3.5;
+            running.TrySetResult(Assets.Scripts.Serialization.SaveResult.Succeed);
+            failures += Judge(!early && pending.GetAwaiter().GetResult().Success && Read().GhgResponseScale == 2.5,
+                "save over another station: that station's settings are replaced only when the save is done, with those the save began with");
+            TerraformingReloaded.Effective.GhgResponseScale = 2.5;
+            File.Delete(aside);
+            File.WriteAllText(file, Old);
+
+            Saved();
             TerraformingReloaded.Patching.SidecarFile read = Read();
             failures += Judge(read.MaxPressureKPa == null && read.SpaceDeletesGas == false,
                 "save over another station: a world with no pressure ceiling does not get the other station's, nor its loss of gas to space");
@@ -2043,7 +2079,7 @@ internal static class Program
             failures += Judge(File.Exists(aside) && File.ReadAllText(aside) == Old, "save over another station: the other station's settings are kept in a copy");
 
             TerraformingReloaded.Effective.CeilingByConsoleCommand(50.0);
-            TerraformingReloaded.Patching.Sidecar.RecordOver(folder);
+            Saved();
             failures += Judge(Read().MaxPressureKPa == null, "save over another station: a ceiling of the world being played is not put on the older saves there");
             failures += Judge(File.Exists(aside) && File.ReadAllText(aside) == Old, "save over another station: a second save does not replace that copy");
             failures += Judge(TerraformingReloaded.Effective.MaxPressureKPa == 50.0 && TerraformingReloaded.Patching.Sidecar.FilePath == null,
@@ -2051,7 +2087,7 @@ internal static class Program
 
             string later = Old.Replace("Version=\"1\"", "Version=\"99\"");
             File.WriteAllText(file, later);
-            TerraformingReloaded.Patching.Sidecar.RecordOver(folder);
+            Saved();
             failures += Judge(File.ReadAllText(file) == later, "save over another station: a file from a later version of the mod is not written over");
         }
         catch (Exception e)
