@@ -943,6 +943,9 @@ internal static class Program
         int failures = 0;
         string save = TerraformingReloaded.Comets.CometMap.CheckSave();
         failures += Judge(save == null, "comet map save: " + (save ?? "comets waiting, in flight and stranded read back from the save to the last bit, a flight stands where it was saved whenever its load puts it back on the clock, every node a comet refers to moves to the id the load gives it, and a comet falling at the save lands at the same clock time after its load"));
+        failures += Judge(!TerraformingReloaded.Comets.CometMap.NothingToStep(0, 1) && !TerraformingReloaded.Comets.CometMap.NothingToStep(1, 0)
+            && !TerraformingReloaded.Comets.CometMap.NothingToStep(1, 1) && TerraformingReloaded.Comets.CometMap.NothingToStep(0, 0),
+            "the only comet, falling and so off the map, is still stepped, so its fall goes back on the clock when comets are switched on again");
         var parts = new (string Name, Action<HarmonyLib.Harmony> Apply)[]
         {
             ("comet map save", TerraformingReloaded.Comets.CometMapPatches.ApplySave),
