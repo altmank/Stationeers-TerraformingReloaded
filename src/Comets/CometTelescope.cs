@@ -85,6 +85,7 @@ namespace TerraformingReloaded.Comets
         private static HarmonyMethod Body(string name) =>
             new HarmonyMethod(AccessTools.DeclaredMethod(typeof(CometTelescope), name) ?? throw new MissingMethodException(nameof(CometTelescope), name));
 
+        [HarmonyPatch(typeof(GroundTelescope), nameof(GroundTelescope.CanLogicRead))]
         private static void CanLogicReadPostfix(GroundTelescope __instance, LogicType logicType, ref bool __result)
         {
             if (!__result && IsReadout(logicType) && Gate.CometsEnabled() && __instance.IsStructureCompleted)
@@ -93,6 +94,7 @@ namespace TerraformingReloaded.Comets
             }
         }
 
+        [HarmonyPatch(typeof(GroundTelescope), nameof(GroundTelescope.GetLogicValue))]
         private static void GetLogicValuePostfix(GroundTelescope __instance, LogicType logicType, ref double __result)
         {
             if (!IsReadout(logicType) || !Gate.CometsEnabled() || !__instance.IsStructureCompleted)

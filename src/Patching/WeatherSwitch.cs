@@ -72,6 +72,7 @@ namespace TerraformingReloaded.Patching
             return false;
         }
 
+        [HarmonyPatch(typeof(WeatherManager), "ImmediatelyActivateWeatherEvent")]
         public static bool StartPrefix(WeatherEvent weatherEvent)
         {
             if (!Guards.InTick)

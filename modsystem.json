@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "mod": "TerraformingReloaded",
+  "kind": "workshop_mod",
+  "dependencies": [],
+  "vendored": [],
+  "build": {
+    "project": "src/TerraformingReloaded.csproj",
+    "configuration": "Release",
+    "needs_game": true,
+    "properties": {
+      "SourceRevisionId": "{commit}"
+    },
+    "dev_properties": {}
+  },
+  "about_xml": "About/About.xml",
+  "package": [
+    {
+      "from_repo": "About",
+      "to": "About"
+    },
+    {
+      "from_repo": "CURVES.md",
+      "to": "CURVES.md"
+    },
+    {
+      "from_repo": "WORLDS.md",
+      "to": "WORLDS.md"
+    },
+    {
+      "from_build": "TerraformingReloaded.dll",
+      "to": "TerraformingReloaded.dll"
+    }
+  ],
+  "external_files": [],
+  "check": [
+    {
+      "name": "build",
+      "proves": "Terraforming Reloaded compiles against the game.",
+      "run": [
+        "dotnet",
+        "build",
+        "src/TerraformingReloaded.csproj",
+        "-c",
+        "Release",
+        "--nologo"
+      ],
+      "minutes": 5
+    },
+    {
+      "name": "rules of the repo",
+      "proves": "One version in three places, the pressure limit is set only where it may be, each patch label names the method that is patched, and links lead somewhere.",
+      "run": [
+        "python3",
+        "tools/ci/check_repo.py",
+        "--tree"
+      ],
+      "minutes": 2
+    },
+    {
+      "name": "temperature and fire rules",
+      "proves": "The rules of the planet's temperature, phases and fire hold on made-up game data. The route and cost models, which need scipy, are not run here.",
+      "run": [
+        "python3",
+        "tools/tests/model_tests.py",
+        "--without-solver"
+      ],
+      "minutes": 3
+    },
+    {
+      "name": "patch check compiles",
+      "proves": "The Windows tool that applies all patches to the game still compiles. It is not run here.",
+      "run": [
+        "dotnet",
+        "build",
+        "tools/PatchCheck/PatchCheck.csproj",
+        "-c",
+        "Release",
+        "--nologo"
+      ],
+      "minutes": 3
+    },
+    {
+      "name": "game checks compile",
+      "proves": "The checks that run in the game still compile. They are not run here.",
+      "run": [
+        "dotnet",
+        "build",
+        "tools/LiveCheck/LiveCheck.csproj",
+        "-c",
+        "Release",
+        "--nologo"
+      ],
+      "minutes": 3
+    }
+  ],
+  "may_write": [
+    "src/",
+    "tools/",
+    "docs/",
+    "README.md",
+    "CHANGELOG.md",
+    "CURVES.md",
+    "WORLDS.md",
+    "EXPERIMENTAL.md"
+  ],
+  "never_write": [
+    "tools/ci/",
+    "tools/tests/"
+  ],
+  "needs": [
+    {
+      "name": "dotnet",
+      "version": "10.0"
+    },
+    {
+      "name": "dotnet-runtime",
+      "version": "8.0"
+    },
+    {
+      "name": "nuget-packages",
+      "version": null
+    },
+    {
+      "name": "game-managed",
+      "version": null
+    },
+    {
+      "name": "netfx",
+      "version": "4.7.2"
+    },
+    {
+      "name": "python3",
+      "version": null
+    },
+    {
+      "name": "git",
+      "version": null
+    }
+  ],
+  "release": {
+    "numbers": [
+      {
+        "path": "src/TerraformingReloaded.csproj",
+        "pattern": "<Version>([^<]+)</Version>"
+      },
+      {
+        "path": "src/Plugin.cs",
+        "pattern": "public const string PluginVersion = \"([^\"]+)\";"
+      },
+      {
+        "path": "About/About.xml",
+        "pattern": "<Version>([^<]+)</Version>"
+      }
+    ],
+    "changelog": "CHANGELOG.md",
+    "about_changelog": true
+  },
+  "code": {
+    "src": "src",
+    "dll": "TerraformingReloaded.dll",
+    "key_guards": []
+  },
+  "documents": [
+    "README.md",
+    "docs/"
+  ]
+}

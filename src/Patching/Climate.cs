@@ -396,6 +396,7 @@ namespace TerraformingReloaded.Patching
         // Last, a running weather event's share of the result (the game's offset plus the
         // in-proportion correction) is held inside the world's storm bounds. That applies on every
         // world being played, including those whose curves the mod leaves alone.
+        [HarmonyPatch(typeof(GlobalGasMix), "GetGlobalGasMixTemperature")]
         public static void TemperaturePostfix(GlobalGasMix __instance, GlobalAtmosphereData data, float solarAngle, float solarEnergyPercent, ref TemperatureKelvin __result)
         {
             if (!Settings.Enabled || __instance == null || data == null)

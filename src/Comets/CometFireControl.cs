@@ -398,6 +398,7 @@ namespace TerraformingReloaded.Comets
         /// <summary>The logic values a chip writes a comet's order with.</summary>
         public static bool IsOrder(LogicType type) => type == LogicType.Throttle || type == LogicType.Orientation;
 
+        [HarmonyPatch(typeof(SatelliteDish), nameof(SatelliteDish.CanLogicRead))]
         private static void CanLogicReadPostfix(SatelliteDish __instance, LogicType logicType, ref bool __result)
         {
             if (!__result && IsReadout(logicType) && Gate.CometsEnabled() && __instance.IsStructureCompleted)
@@ -406,6 +407,7 @@ namespace TerraformingReloaded.Comets
             }
         }
 
+        [HarmonyPatch(typeof(SatelliteDish), nameof(SatelliteDish.CanLogicWrite))]
         private static void CanLogicWritePostfix(SatelliteDish __instance, LogicType logicType, ref bool __result)
         {
             if (!__result && IsOrder(logicType) && Gate.CometsEnabled() && __instance.IsStructureCompleted)
@@ -414,6 +416,7 @@ namespace TerraformingReloaded.Comets
             }
         }
 
+        [HarmonyPatch(typeof(SatelliteDish), nameof(SatelliteDish.SetLogicValue))]
         private static void SetLogicValuePostfix(SatelliteDish __instance, LogicType logicType, double value)
         {
             if (!IsOrder(logicType) || !Gate.CometsEnabled() || !__instance.IsStructureCompleted)
@@ -443,6 +446,7 @@ namespace TerraformingReloaded.Comets
             return turned >= 360.0 ? 0.0 : turned;
         }
 
+        [HarmonyPatch(typeof(SatelliteDish), nameof(SatelliteDish.GetLogicValue))]
         private static void GetLogicValuePostfix(SatelliteDish __instance, LogicType logicType, ref double __result)
         {
             if (!IsReadout(logicType) || !Gate.CometsEnabled() || !__instance.IsStructureCompleted)
@@ -520,6 +524,7 @@ namespace TerraformingReloaded.Comets
         }
 
         /// <summary>The dish commanding a burn draws its whole Setting from its cable network, as it does interrogating a trader.</summary>
+        [HarmonyPatch(typeof(SatelliteDish), "GetUsedPower")]
         private static void GetUsedPowerPostfix(SatelliteDish __instance, ref float __result)
         {
             if (__result >= 0f && __instance.OnOff && __instance.ReferenceId == Drawing && Drawing != 0L && Gate.CometsEnabled())

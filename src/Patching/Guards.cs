@@ -3,6 +3,7 @@ using System.Threading;
 using Assets.Scripts;
 using Assets.Scripts.Atmospherics;
 using Assets.Scripts.GridSystem;
+using HarmonyLib;
 using UnityEngine;
 using Weather;
 
@@ -187,6 +188,7 @@ namespace TerraformingReloaded.Patching
         /// Also where gas released in space is deleted, on a world that has that on: the give carries
         /// no position, so Space marks the thread while a cell above the line mixes (Space.cs).
         /// </summary>
+        [HarmonyPatch(typeof(PlanetaryAtmosphereSimulation), "GiveToGlobal")]
         public static bool GivePrefix(ref GasMixture gasMixture)
         {
             if (!Gate.Enabled())
@@ -229,6 +231,7 @@ namespace TerraformingReloaded.Patching
         /// deleted, is emptied and counted rather than handed to the planet. Second, because a cell
         /// whose gas the divide has already passed on is emptied above and holds nothing to lose.
         /// </summary>
+        [HarmonyPatch(typeof(AtmosphericsManager), "Deregister")]
         public static void DeregisterPrefix(Atmosphere atmosphere)
         {
             if (atmosphere == null || !Gate.Enabled())
@@ -290,6 +293,7 @@ namespace TerraformingReloaded.Patching
         /// scheduled and the two cannot be merged. This branch checks the gate; the one above does
         /// not need to, because being in the tick already means it is open.
         /// </summary>
+        [HarmonyPatch(typeof(WeatherManager), "ScheduleWeatherEvent")]
         public static bool ScheduleWeatherPrefix(WeatherEvent weatherEvent)
         {
             if (_inTick)
@@ -350,6 +354,7 @@ namespace TerraformingReloaded.Patching
         /// once per tick and repeat its one per-frame effect, the fog scaling, in between.
         /// Main thread only.
         /// </summary>
+        [HarmonyPatch(typeof(AtmosphericScattering), "UpdateAtmosphericScatteringToGlobalAtmosphere")]
         public static bool SkyPrefix(ref float desiredFogIntensity)
         {
             uint tick = GameManager.GameTickCount;
