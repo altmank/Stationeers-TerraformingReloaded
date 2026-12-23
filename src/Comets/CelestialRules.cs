@@ -287,7 +287,7 @@ namespace TerraformingReloaded.Comets
 
         /// <summary>
         /// How long before its first sight an impact event can rightly be here, in seconds: a comet brought down
-        /// by rocket has its event made at the burn, so the longest fall the settings allow, less the show's
+        /// from orbit has its event made when its burn ends, so the longest fall the settings allow, less the show's
         /// approach, and a minute over for a client's clock that is behind.
         /// </summary>
         public static readonly double LongestEventWait = CelestialSettings.EntryWindowSeconds.Range.Max - CometEvent.ApproachSeconds + 60.0;
@@ -831,7 +831,7 @@ namespace TerraformingReloaded.Comets
                 return "a Burn does not take its fuel two to one from the comet's own methane and oxygen, leave every other gas, and credit exactly the moles that left";
             }
 
-            // ---- the impact event, made at the burn ----
+            // ---- the impact event, made when the burn ends ----
             Range fall = CelestialSettings.EntryWindowSeconds.Range;
             foreach (double seconds in new[] { fall.Min, CelestialSettings.EntryWindowSeconds.Default, 75.0, 76.0, 120.0, fall.Max })
             {
@@ -840,7 +840,7 @@ namespace TerraformingReloaded.Comets
                 {
                     if (rules.EventTooEarly(1000.0 - behind, 1000.0 + seconds - CometEvent.ApproachSeconds))
                     {
-                        return string.Format(c, "the impact event of a {0:0} s fall, made at the burn, is thrown away as too early {1:0} s behind the host's clock", seconds, behind);
+                        return string.Format(c, "the impact event of a {0:0} s fall, made when the burn ends, is thrown away as too early {1:0} s behind the host's clock", seconds, behind);
                     }
                 }
             }
