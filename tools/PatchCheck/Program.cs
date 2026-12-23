@@ -261,6 +261,7 @@ internal static class Program
         failures += CheckCometSky();
         failures += CheckSafePoint();
         failures += CheckDeorbit();
+        failures += CheckSizeConfig();
 
         Console.WriteLine(failures == 0 ? "OK" : failures + " problem(s)");
         return failures == 0 ? 0 : 1;
@@ -1951,6 +1952,53 @@ internal static class Program
             refused = e.Message.Contains("rocket actions False");
         }
         failures += Judge(refused && !TerraformingReloaded.Comets.CometLand.Installed, "comet deorbit is refused while the rocket actions are off, as they are outside Unity");
+        return failures;
+    }
+
+    /// <summary>
+    /// The planet size as the mod reads it from a config file at a start, through its own config binding: the
+    /// size a player wrote in the file beside Custom counts, and a preset keeps the size typed for Custom.
+    /// </summary>
+    private static int CheckSizeConfig()
+    {
+        int failures = 0;
+        var cases = new (string What, string Preset, string Custom, string Typed, double Size, double Shown, double Kept)[]
+        {
+            ("a custom size changed by hand in the file is the size in force", "Custom", "0.02", "0.05", 0.02, 0.02, 0.02),
+            ("a custom size left alone stays", "Custom", "0.05", "0.05", 0.05, 0.05, 0.05),
+            ("a file from before the kept size carries its custom size over", "Custom", "0.03", null, 0.03, 0.03, 0.03),
+            ("a preset is in force and shown, and the size typed for Custom is kept", "Long", "0.25", "0.03", 0.25, 0.25, 0.03),
+        };
+        double before = TerraformingReloaded.Settings.PlanetSize;
+        foreach (var one in cases)
+        {
+            string file = Path.Combine(Path.GetTempPath(), "tr-patchcheck-" + Guid.NewGuid().ToString("N") + ".cfg");
+            try
+            {
+                File.WriteAllText(file, "[Pace]\n\nPlanetSize = " + one.Preset + "\n\nCustomPlanetSize = " + one.Custom + "\n"
+                    + (one.Typed == null ? "" : "\nCustomPlanetSizeTyped = " + one.Typed + "\n"));
+                var config = new BepInEx.Configuration.ConfigFile(file, false);
+                // The plugin as the game holds it, without its start: only the config binding runs.
+                object plugin = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(TerraformingReloaded.Plugin));
+                typeof(BepInEx.BaseUnityPlugin).GetField("<Config>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(plugin, config);
+                typeof(TerraformingReloaded.Plugin).GetMethod("BindConfig", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(plugin, null);
+                config.TryGetEntry("Pace", "CustomPlanetSize", out BepInEx.Configuration.ConfigEntry<double> shown);
+                config.TryGetEntry("Pace", "CustomPlanetSizeTyped", out BepInEx.Configuration.ConfigEntry<double> kept);
+                double size = TerraformingReloaded.Settings.PlanetSize;
+                failures += Judge(size == one.Size && shown.Value == one.Shown && kept.Value == one.Kept,
+                    string.Format(CultureInfo.InvariantCulture, "planet size from the config file: {0} (in force {1}, shown {2}, kept for Custom {3})", one.What, size, shown.Value, kept.Value));
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine("FAILED:  planet size from the config file: " + one.What + ": " + (e.InnerException ?? e));
+                failures++;
+            }
+            finally
+            {
+                File.Delete(file);
+            }
+        }
+        TerraformingReloaded.Settings.PlanetSize = before;
         return failures;
     }
 
