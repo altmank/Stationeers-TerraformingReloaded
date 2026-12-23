@@ -1005,6 +1005,7 @@ namespace TerraformingReloaded.Patching
         {
             string target = over.Target;
             string path = Path.Combine(target, FileName);
+            string kept = Path.Combine(target, ReplacedFileName);
             if (!Directory.Exists(target))
             {
                 return;
@@ -1043,7 +1044,7 @@ namespace TerraformingReloaded.Patching
             }
             Log.Info("Per-world settings: this world was saved over another station, so " + path + " now holds this world's settings"
                 + (over.SwitchedOff ? ", except its pressure ceiling and the loss of gas to space, which are off there until terraform set turns them on" : "")
-                + ". What that station had is in " + ReplacedFileName + " beside it.");
+                + (File.Exists(kept) ? ". What that station had is in " + ReplacedFileName + " beside it." : "."));
         }
 
         /// <summary>
