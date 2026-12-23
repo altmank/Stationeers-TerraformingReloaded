@@ -284,7 +284,7 @@ namespace TerraformingReloaded.Comets
                         EndShow();
                     }
                 }
-                else if (!arrived.SameAs(Current) && !arrived.SameAs(_calledOff) && now < arrived.OverClock && now > arrived.StartClock - 60.0)
+                else if (!arrived.SameAs(Current) && !arrived.SameAs(_calledOff) && now < arrived.OverClock && !CelestialRules.Shipped.EventTooEarly(now, arrived.StartClock))
                 {
                     Current = arrived;
                     Log.Info(string.Format(CultureInfo.InvariantCulture, "[TR comet] event {0} from the host, {1:0.0} s after it began", arrived.Sequence, now - arrived.StartClock));
@@ -295,7 +295,7 @@ namespace TerraformingReloaded.Comets
                 }
             }
             CometEvent current = Current;
-            if (current != null && (now >= current.OverClock || now < current.StartClock - 60.0))
+            if (current != null && (now >= current.OverClock || CelestialRules.Shipped.EventTooEarly(now, current.StartClock)))
             {
                 Current = current = null;
             }

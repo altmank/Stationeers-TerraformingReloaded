@@ -1416,6 +1416,8 @@ internal static class Program
             ("an ice comet whose every gas arrives whole", new WholeArrival()),
             ("a mineral comet that takes all its air from the first gas", new FirstGasMineral()),
             ("a mineral comet that takes the same moles of every gas", new EvenMineral()),
+            ("an impact event thrown away when it starts more than a minute ahead", new MinuteAheadEvent()),
+            ("an impact event kept however far ahead it starts", new EveryEvent()),
         };
         foreach (var wrong in wrongRules)
         {
@@ -1799,6 +1801,17 @@ internal static class Program
             }
             return even;
         }
+    }
+
+    /// <summary>What the director did before: every fall longer than 75 s lost its event, so joined players saw no impact.</summary>
+    private sealed class MinuteAheadEvent : TerraformingReloaded.Comets.CelestialRules
+    {
+        public override bool EventTooEarly(double now, double startClock) => now < startClock - 60.0;
+    }
+
+    private sealed class EveryEvent : TerraformingReloaded.Comets.CelestialRules
+    {
+        public override bool EventTooEarly(double now, double startClock) => false;
     }
 
     private sealed class SizelessDisc : TerraformingReloaded.Comets.CelestialRules
