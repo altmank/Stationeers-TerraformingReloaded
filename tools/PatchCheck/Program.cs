@@ -262,6 +262,7 @@ internal static class Program
         failures += CheckSafePoint();
         failures += CheckDeorbit();
         failures += CheckSizeConfig();
+        failures += CheckSaveOver();
 
         Console.WriteLine(failures == 0 ? "OK" : failures + " problem(s)");
         return failures == 0 ? 0 : 1;
@@ -1999,6 +2000,74 @@ internal static class Program
             }
         }
         TerraformingReloaded.Settings.PlanetSize = before;
+        return failures;
+    }
+
+    /// <summary>
+    /// The world being played saved over another station (the console's "save (name)"): the settings file in
+    /// that station's folder has to stop being the other world's, above all its pressure ceiling. The game's
+    /// save itself needs the game; here the folder is a made-up one and the mod's part of it is run on it.
+    /// </summary>
+    private static int CheckSaveOver()
+    {
+        int failures = 0;
+        MethodInfo save = typeof(Assets.Scripts.Serialization.SaveHelper).GetMethod("DoSave", BindingFlags.Static | BindingFlags.NonPublic, null,
+            new[] { typeof(string), typeof(System.Threading.CancellationToken) }, null);
+        failures += Judge(save != null && save.GetParameters()[0].Name == "stationName", "save over another station: the game's save over a folder is where the mod hooks it");
+
+        const string Old = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<TerraformingReloaded Version=\"1\"><MaxPressureKPa>100</MaxPressureKPa><GhgResponseScale>1</GhgResponseScale><SpaceDeletesGas>true</SpaceDeletesGas></TerraformingReloaded>";
+        string folder = Path.Combine(Path.GetTempPath(), "tr-patchcheck-" + Guid.NewGuid().ToString("N"));
+        string file = Path.Combine(folder, TerraformingReloaded.Patching.Sidecar.FileName);
+        string aside = Path.Combine(folder, TerraformingReloaded.Patching.Sidecar.ReplacedFileName);
+        var serializer = new System.Xml.Serialization.XmlSerializer(typeof(TerraformingReloaded.Patching.SidecarFile));
+        TerraformingReloaded.Patching.SidecarFile Read()
+        {
+            using (FileStream stream = File.OpenRead(file))
+            {
+                return (TerraformingReloaded.Patching.SidecarFile)serializer.Deserialize(stream);
+            }
+        }
+        double scale = TerraformingReloaded.Effective.GhgResponseScale;
+        try
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(file, Old);
+            TerraformingReloaded.Effective.NoCeiling();
+            TerraformingReloaded.Effective.NoSpaceDeletion();
+            TerraformingReloaded.Effective.GhgResponseScale = 2.5;
+            TerraformingReloaded.Patching.Sidecar.RecordOver(folder);
+            TerraformingReloaded.Patching.SidecarFile read = Read();
+            failures += Judge(read.MaxPressureKPa == null && read.SpaceDeletesGas == false,
+                "save over another station: a world with no pressure ceiling does not get the other station's, nor its loss of gas to space");
+            failures += Judge(read.GhgResponseScale == 2.5, "save over another station: the save there keeps the settings it was played with");
+            failures += Judge(File.Exists(aside) && File.ReadAllText(aside) == Old, "save over another station: the other station's settings are kept in a copy");
+
+            TerraformingReloaded.Effective.CeilingByConsoleCommand(50.0);
+            TerraformingReloaded.Patching.Sidecar.RecordOver(folder);
+            failures += Judge(Read().MaxPressureKPa == null, "save over another station: a ceiling of the world being played is not put on the older saves there");
+            failures += Judge(File.Exists(aside) && File.ReadAllText(aside) == Old, "save over another station: a second save does not replace that copy");
+            failures += Judge(TerraformingReloaded.Effective.MaxPressureKPa == 50.0 && TerraformingReloaded.Patching.Sidecar.FilePath == null,
+                "save over another station: the world being played keeps its own ceiling and its own place");
+
+            string later = Old.Replace("Version=\"1\"", "Version=\"99\"");
+            File.WriteAllText(file, later);
+            TerraformingReloaded.Patching.Sidecar.RecordOver(folder);
+            failures += Judge(File.ReadAllText(file) == later, "save over another station: a file from a later version of the mod is not written over");
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("FAILED:  save over another station: " + e);
+            failures++;
+        }
+        finally
+        {
+            TerraformingReloaded.Effective.NoCeiling();
+            TerraformingReloaded.Effective.GhgResponseScale = scale;
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, true);
+            }
+        }
         return failures;
     }
 

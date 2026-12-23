@@ -140,6 +140,13 @@ built, while on a load both do.
 - **Write, a loaded world with no file**: inside the read prefix, into the folder that already exists.
   `CreateSaveDirectory` never fires on a load, so this is the only place that case can be handled.
 - **Write, a setting changed**: `terraform set`, and no other setting write.
+- **Write, saved over another station**: prefix on `SaveHelper.DoSave`. The console's `save <name>` writes the
+  world being played over any existing station's main save without asking, and creates no folder, so that
+  station's file would go on to rule a world it does not belong to. The values in force are written there
+  instead, with the pressure ceiling and `SpaceDeletesGas` off whatever they are in this world, because the
+  folder can still hold the other world's older saves and they share the one file. What the file held is copied
+  once to `terraforming-reloaded.replaced.xml` beside it. The world's own folder is left alone, since the
+  game goes on playing from it, and a file from a later version is not written over.
 - **Write, a game save**: prefix on `XmlSaveLoad.GetWorldData`, only when a total the file records has
   changed since it was last written: the lost-to-space total (gas was deleted, or `terraform reset
   confirm` set it back to 0) or the planet's fire heat (a fire, its fade, a reset). So the file's
