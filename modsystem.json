@@ -58,6 +58,15 @@
       "minutes": 2
     },
     {
+      "name": "rules of the repo, own test",
+      "proves": "The rules find the repository's files with git and without it, and neither way looks at build output. Where git is not installed, only the half without it is run.",
+      "run": [
+        "python3",
+        "tools/ci/test_repo_files.py"
+      ],
+      "minutes": 2
+    },
+    {
       "name": "temperature and fire rules",
       "proves": "The rules of the planet's temperature, phases and fire hold on made-up game data. The route and cost models, which need scipy, are not run here.",
       "run": [

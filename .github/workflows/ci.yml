@@ -24,6 +24,8 @@ jobs:
       - run: pip install numpy scipy
       - name: Repository checks
         run: python tools/ci/check_repo.py
+      - name: Repository checks, with git and without it
+        run: python tools/ci/test_repo_files.py
       - name: Python compiles
         run: python -m py_compile tools/Balance/*.py tools/ci/*.py
       - name: Temperature rule invariants (synthetic fixture)

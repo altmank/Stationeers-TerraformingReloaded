@@ -1,6 +1,7 @@
 """Checks that need neither the game nor a build. Run from the repository root.
 
     python tools/ci/check_repo.py
+    python tools/ci/check_repo.py --tree    the files alone, not the commits; works without git too
 
   - the version is the same in the project file, the plugin and About.xml, and the changelog has it;
   - About.xml and the curves embedded in Climate.cs are well-formed XML with the blocks the mod needs;
@@ -216,7 +217,12 @@ for key in celestial_keys:
     need(('| %s |' % key) in rockets_doc, "docs/COMET-ROCKETS.md's config table derives %s" % key)
 need('to be derived' not in rockets_doc, "docs/COMET-ROCKETS.md's config table has no default left to be derived")
 
-tracked = subprocess.run(['git', 'ls-files'], capture_output=True, text=True, check=True).stdout.split('\n')
+sys.path.insert(0, os.path.join('tools', 'ci'))
+from repo_files import has_git, repo_files                        # noqa: E402
+GIT = has_git()
+if not GIT:
+    print('note  no git here: the files are found by walking the tree, and whether an ignored file was added is not checked')
+tracked = repo_files()
 tracked_set = set(tracked)
 
 # ---- links and shipped files ----------------------------------------------------------------------------
@@ -235,13 +241,16 @@ for shipped in re.findall(r"Copy-Item \(Join-Path \$root '([^']+)'\)", read('bui
 bad = [f for f in tracked if re.search(r'(gamedata\.json|\.dll|\.pdb|\.exe|Assembly-CSharp)$|/decompile/|^reference/', f)]
 need(not bad, 'no game data, binaries or decompiled code are tracked %s' % (bad or ''))
 # Anything git is told to ignore or exclude locally must not have been added by force.
-ignored = subprocess.run(['git', 'ls-files', '-i', '-c', '--exclude-standard'], capture_output=True, text=True).stdout.split()
-need(not ignored, 'nothing that is ignored or locally excluded is tracked %s' % (ignored or ''))
-authors = set(subprocess.run(['git', 'log', '--all', '--format=%ae%n%ce'], capture_output=True, text=True).stdout.split())
-strangers = sorted(a for a in authors if not a.endswith('@users.noreply.github.com') and a != 'noreply@github.com')
+if GIT:
+    ignored = subprocess.run(['git', 'ls-files', '-i', '-c', '--exclude-standard'], capture_output=True, text=True).stdout.split()
+    need(not ignored, 'nothing that is ignored or locally excluded is tracked %s' % (ignored or ''))
 # --tree looks at the files alone: five commits of the published history carry another address, and no change can mend those.
 if '--tree' not in sys.argv[1:]:
-    need(not strangers, 'every commit is authored and committed with a noreply address %s' % (strangers or ''))
+    need(GIT, 'git is here to tell whose the commits are (--tree leaves them out)')
+    if GIT:
+        authors = set(subprocess.run(['git', 'log', '--all', '--format=%ae%n%ce'], capture_output=True, text=True).stdout.split())
+        strangers = sorted(a for a in authors if not a.endswith('@users.noreply.github.com') and a != 'noreply' + '@github.com')
+        need(not strangers, 'every commit is authored and committed with a noreply address %s' % (strangers or ''))
 leaks = []
 for f in tracked:
     if f and os.path.isfile(f) and not f.lower().endswith(('.png', '.jpg', '.ico')):

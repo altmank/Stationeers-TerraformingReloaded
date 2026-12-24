@@ -347,7 +347,7 @@ census pattern still matches its sample.
 game's assemblies, which are not ours to publish, and no public reference package for Stationeers
 exists (checked nuget.org and nuget.bepinex.dev). So CI runs what needs no game:
 
-- `tools/ci/check_repo.py`: one version everywhere and in the changelog; About.xml and the embedded
+- `tools/ci/check_repo.py` (with `--tree` the files alone, which works without git too: `test_repo_files.py`): one version everywhere and in the changelog; About.xml and the embedded
   default curves are well-formed; **the temperature rule's constants are identical in `Climate.cs` and
   `planet.py`**; doc links resolve; files `build.ps1` ships exist; no game data, binaries, decompiled
   code, locally excluded file or email address is tracked, and every commit has a noreply identity.
