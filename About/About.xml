@@ -86,11 +86,8 @@ Developed with the use of generative AI, and tokens aren't free. Buy me a coffee
   </Description>
   <ChangeLog>
 v0.25.2
-- Typing save with another station's name no longer gives your world that station's pressure limit, which could throw away most of its air at the next load. That station's old settings are kept in a copy beside the save.
-- A custom planet size you write into the settings file by hand is now used for your next new world.
-- Comets (experimental): with a fall set longer than 75 seconds, every player now sees, hears and feels the comet hit, not only the host.
-- Comets (experimental): your only comet no longer hangs in the air for good when you switch comets off and on again while it falls.
-- Multiplayer: the host and every player need 0.25.2.
+- Bases vented to the outside keep mixing with a real outdoor cell on game build 0.2.6437, where the shipped mod would otherwise throw an error at the wall vent.
+
 v0.25.1
 - Comets (experimental): a comet's wind gust stops when its show ends, as do its other sounds when a comet is called off or the next one's show takes over.
 - A comet that comes down while the last one's cloud still stands starts from the game's own view distance and sky, and leaves them as it found them.
