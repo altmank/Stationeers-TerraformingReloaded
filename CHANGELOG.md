@@ -5,6 +5,10 @@
 Nothing in a save, a config or a chip needs changing. In multiplayer the host and every player need the same
 version, as with every update.
 
+- **A Passive Vent (Passthrough) no longer stops your base on game 0.2.6437.** That game update changed a call the mod
+  uses at this vent. With 0.25.1, one such vent made an error on every tick, and the devices after it, pipes,
+  breathing, power and logic chips stood still, even with the mod switched off in its settings. This version needs
+  game 0.2.6437 or newer; on an older game build stay on 0.25.1.
 - **Saving over another station no longer costs you your air.** If you typed `save` with the name of another
   station, your world took over that station's settings, among them its pressure limit, which could throw away most
   of your air at the next load. Your world now keeps its own settings there. Two of them are switched off in that

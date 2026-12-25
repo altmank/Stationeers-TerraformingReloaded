@@ -86,6 +86,7 @@ Developed with the use of generative AI, and tokens aren't free. Buy me a coffee
   </Description>
   <ChangeLog>
 v0.25.2
+- Works with game update 0.2.6437 again: with 0.25.1, one Passive Vent (Passthrough) in a base stopped devices, pipes, breathing, power and logic. Needs game 0.2.6437 or newer.
 - Typing save with another station's name no longer gives your world that station's pressure limit, which could throw away most of its air at the next load. That station's old settings are kept in a copy beside the save.
 - A custom planet size you write into the settings file by hand is now used for your next new world.
 - Comets (experimental): with a fall set longer than 75 seconds, every player now sees, hears and feels the comet hit, not only the host.
