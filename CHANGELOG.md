@@ -1,7 +1,29 @@
 # Changelog
 
-## 0.25.2 (2026-12-25)
-- Bases vented to the outside keep mixing with a real outdoor cell on game build 0.2.6437, where the shipped mod would otherwise throw an error at the wall vent.
+## 0.25.2 (prototype)
+
+Nothing in a save, a config or a chip needs changing. In multiplayer the host and every player need the same
+version, as with every update.
+
+- **A Passive Vent (Passthrough) no longer stops your base on game 0.2.6437.** That game update changed a call the mod
+  uses at this vent. With 0.25.1, one such vent made an error on every tick, and the devices after it, pipes,
+  breathing, power and logic chips stood still, even with the mod switched off in its settings. This version needs
+  game 0.2.6437 or newer; on an older game build stay on 0.25.1.
+- **Saving over another station no longer costs you your air.** If you typed `save` with the name of another
+  station, your world took over that station's settings, among them its pressure limit, which could throw away most
+  of your air at the next load. Your world now keeps its own settings there. Two of them are switched off in that
+  save, because the other station's older saves share the folder: the pressure limit, and the deleting of gas
+  released in space. Set them again with `terraform set` if you want them. What the other station had is kept beside
+  the save in `terraforming-reloaded.replaced.xml`. If the save fails, that station keeps its own settings.
+- **A custom planet size you write into the settings file by hand counts.** It is used for your next new world. Before,
+  it was put back to the old size without a word.
+- **Everyone sees a slow comet hit.** With the fall set longer than 75 seconds (`EntryWindowSeconds`; 50 is the
+  default), only the host saw and heard the impact, while things broke around the other players. The darker sky
+  afterwards and `terraform comet stop` work again too.
+- **Your only comet lands after you switch comets off and on.** Switched while it was falling, it hung in the air
+  until another comet was made. It now falls on from where it stopped.
+- For those who run the mod's own tests: the scripts need PowerShell 7 (`pwsh`), and the model tests also run
+  without it.
 
 ## 0.25.1 (prototype)
 
