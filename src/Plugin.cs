@@ -17,7 +17,7 @@ namespace TerraformingReloaded
         public const string PluginVersion = "0.25.2";
 
         /// <summary>The game build the patches were last checked against. Advisory only.</summary>
-        private const string TestedGameVersion = "0.2.6428.27798";
+        private const string TestedGameVersion = "0.2.6437.27829";
 
         /// <summary>The AppDomain slot holding the path of the copy of the mod that started first in this game.</summary>
         private const string LoadedSlot = "xceled.stationeers.terraformingreloaded.loaded";

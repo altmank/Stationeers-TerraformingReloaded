@@ -165,7 +165,7 @@ namespace TerraformingReloaded.Patching
                 {
                     return;             // both real already, or nothing on either side to exchange
                 }
-                AtmosphericsManager.CloneGlobalAtmosphereThreadSafe(facing ? ____rearGrid : ____facingGrid);
+                AtmosphericsManager.CloneGlobalAtmosphereThreadSafe(facing ? ____rearGrid : ____facingGrid, allowCrewModules: true);
             }
             catch (Exception e)
             {
